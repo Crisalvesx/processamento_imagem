@@ -10,7 +10,6 @@ wheels/
 .venv
 
 # Datasets (never commit images or official packages)
-data/
 CRC-VAL-HE-7K/
 *.tif
 *.tiff
