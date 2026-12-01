@@ -1,0 +1,33 @@
+# CNN configuration (TensorFlow).
+#
+# Training is meant for a GPU machine:
+#   uv run pathoshift cnn-train --config configs/cnn.yaml \
+#     --manifest data/raw/train.csv --validation data/raw/validation.csv \
+#     --images-root data/images --output outputs/cnn --device gpu
+#
+# Pretrained weights: MobileNetV3-Small, ImageNet. Must be declared in the
+# report ("AI-Assisted Engineering" / pretrained models section). Use
+# `--weights none` to train from scratch instead.
+seed: 42
+
+data:
+  image_size: 224
+
+preprocess:
+  # set to "reinhard" to reproduce the proposal comparison with the CNN
+  color: none
+  denoise: none
+  denoise_kernel: 3
+  clahe: false
+
+cnn:
+  backbone: mobilenetv3small
+  weights: imagenet
+  dropout: 0.3
+  batch_size: 32
+  epochs: 8
+  fine_tune_epochs: 6
+  learning_rate: 0.001
+  fine_tune_learning_rate: 0.00005
+  unfreeze_from: 100
+  label_smoothing: 0.05

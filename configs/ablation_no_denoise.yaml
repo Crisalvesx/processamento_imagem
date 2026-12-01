@@ -1,0 +1,20 @@
+# Ablation: keep only colour normalisation (no denoising).
+seed: 42
+
+data:
+  image_size: 224
+  color_space: hsv
+
+preprocess:
+  color: reinhard
+  denoise: none
+  clahe: false
+
+features:
+  hist_bins: 16
+  include_quality: true
+
+model:
+  kind: logreg
+  C: 1.0
+  max_iter: 2000

@@ -16,6 +16,7 @@ import numpy as np
 from tqdm import tqdm
 
 from .images import background_fraction, focus_score, load_from_manifest, to_hsv
+from .preprocess import Preprocessor
 from .manifests import resolve_path
 
 EPS = 1e-8
@@ -29,6 +30,7 @@ class BaselineModel:
     labels: list[str]
     features: dict[str, Any] = field(default_factory=dict)
     config: dict[str, Any] = field(default_factory=dict)
+    preprocessor: Any = None
 
     def predict(self, features: np.ndarray) -> tuple[list[str], np.ndarray]:
         return predict_with_pipeline(self.pipeline, self.labels, features)
@@ -53,12 +55,18 @@ def _channel_histogram(channel: np.ndarray, bins: int, value_range: tuple[float,
     return hist / (hist.sum() + EPS)
 
 
-def extract_features(image: np.ndarray, config: Mapping[str, Any]) -> np.ndarray:
+def extract_features(
+    image: np.ndarray,
+    config: Mapping[str, Any],
+    preprocessor: Any = None,
+) -> np.ndarray:
     """Build a fixed-length descriptor from one RGB image.
 
     Composition: normalised HSV histograms (colour), per-channel statistics
     (stain intensity) and two quality descriptors (focus and background).
     """
+    if preprocessor is not None:
+        image = preprocessor.transform(image)
     features_cfg = config.get("features", {})
     bins = int(features_cfg.get("hist_bins", 16))
     include_quality = bool(features_cfg.get("include_quality", True))
@@ -86,6 +94,7 @@ def build_features(
     images_root: str | Path | None,
     config: Mapping[str, Any],
     show_progress: bool = True,
+    preprocessor: Any = None,
 ) -> np.ndarray:
     root = Path(images_root) if images_root else None
     size = int(config.get("data", {}).get("image_size", 224))
@@ -95,7 +104,7 @@ def build_features(
         iterator = tqdm(iterator, total=len(frame), desc="features", unit="img")
     for row in iterator:
         image = load_from_manifest(row.path, root, size=size)
-        rows.append(extract_features(image, config))
+        rows.append(extract_features(image, config, preprocessor))
     if not rows:
         raise ValueError("no images to featurise")
     return np.stack(rows)
@@ -138,7 +147,19 @@ def train_baseline(
 ) -> BaselineModel:
     if "label" not in frame.columns or frame["label"].isna().any():
         raise ValueError("training manifest must contain labels for every image")
-    matrix = build_features(frame, images_root, config)
+
+    preprocessor = Preprocessor.from_config(config)
+    if preprocessor.color == "reinhard":
+        root = Path(images_root) if images_root else None
+        sample = frame.sample(
+            n=min(len(frame), 400), random_state=int(config.get("seed", 42))
+        )
+        preprocessor.fit(
+            load_from_manifest(row.path, root, size=int(config.get("data", {}).get("image_size", 224)))
+            for row in sample.itertuples(index=False)
+        )
+
+    matrix = build_features(frame, images_root, config, preprocessor=preprocessor)
     target = frame["label"].astype(str).to_numpy()
     estimator = build_estimator(config)
     estimator.fit(matrix, target)
@@ -147,6 +168,7 @@ def train_baseline(
         labels=[str(value) for value in estimator.classes_],
         features={"dim": int(matrix.shape[1])},
         config=dict(config),
+        preprocessor=preprocessor,
     )
 
 
@@ -170,9 +192,12 @@ def predict_manifest(
     frame,
     images_root: str | Path | None,
     model: BaselineModel,
-    config: Mapping[str, Any],
+    config: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    matrix = build_features(frame, images_root, config)
+    effective = config or model.config or {}
+    matrix = build_features(
+        frame, images_root, effective, preprocessor=model.preprocessor
+    )
     labels, confidence = model.predict(matrix)
     return [
         {

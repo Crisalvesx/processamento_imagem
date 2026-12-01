@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Sequence
 
 import pandas as pd
 
@@ -53,12 +53,31 @@ PATH_CANDIDATES: Sequence[str] = (
     "filepath",
     "file_path",
     "image_path",
+    "imagepath",
     "img_path",
+    "source_image_path",
     "relpath",
     "relative_path",
     "image",
     "filename",
     "file_name",
+)
+SOURCE_ID_CANDIDATES: Sequence[str] = (
+    "source_image_id",
+    "source_id",
+    "original_image_id",
+    "original_id",
+    "base_image_id",
+    "source",
+)
+PARAM_CANDIDATES: Sequence[str] = (
+    "parameters",
+    "params",
+    "arguments",
+    "args",
+    "perturbation_params",
+    "setting",
+    "settings",
 )
 LABEL_CANDIDATES: Sequence[str] = (
     "label",
@@ -198,24 +217,42 @@ def read_manifest(path: str | Path, strict_labels: bool = True) -> pd.DataFrame:
 
 
 def read_robustness(path: str | Path) -> pd.DataFrame:
-    """Read ``robustness.csv`` into ``image_id, kind, params, seed``."""
+    """Read ``robustness.csv`` into ``image_id, source_image_id, path, kind, params, seed``.
+
+    The official file packs the perturbation arguments in a single text column
+    such as ``"brightness=0.15;contrast=1.20"``; those are parsed into a dict.
+    """
     manifest_path = Path(path)
     frame = _read_csv(manifest_path)
 
     id_column = _find_column(frame.columns, ID_CANDIDATES)
     kind_column = _find_column(frame.columns, KIND_CANDIDATES)
     seed_column = _find_column(frame.columns, SEED_CANDIDATES)
+    source_id_column = _find_column(frame.columns, SOURCE_ID_CANDIDATES)
+    path_column = _find_column(frame.columns, PATH_CANDIDATES)
+    param_column = _find_column(frame.columns, PARAM_CANDIDATES)
+    label_column = _find_column(frame.columns, LABEL_CANDIDATES)
     if id_column is None:
         raise ManifestError(f"{manifest_path}: no image id column found")
     if kind_column is None:
         raise ManifestError(f"{manifest_path}: no perturbation column found")
 
-    structural = {id_column, kind_column, seed_column}
+    structural = {
+        id_column,
+        kind_column,
+        seed_column,
+        source_id_column,
+        path_column,
+        param_column,
+        label_column,
+    }
     parameter_columns = [column for column in frame.columns if column not in structural]
 
     records: list[dict[str, Any]] = []
     for _, row in frame.iterrows():
         params: dict[str, Any] = {}
+        if param_column is not None and not pd.isna(row[param_column]):
+            params.update(parse_parameters(row[param_column]))
         for column in parameter_columns:
             value = row[column]
             if pd.isna(value):
@@ -225,18 +262,56 @@ def read_robustness(path: str | Path) -> pd.DataFrame:
                 params["column"] = str(value).strip().lower()
                 continue
             params[column_key] = _coerce_number(value)
+
         seed = 0
         if seed_column is not None and not pd.isna(row[seed_column]):
             seed = int(_coerce_number(row[seed_column]))
+
+        image_id = str(row[id_column]).strip()
+        source_image_id = (
+            str(row[source_id_column]).strip() if source_id_column is not None else image_id
+        )
         records.append(
             {
-                "image_id": str(row[id_column]).strip(),
+                "image_id": image_id,
+                "source_image_id": source_image_id,
+                "path": str(row[path_column]).strip() if path_column is not None else "",
+                "label": (
+                    str(row[label_column]).strip().upper()
+                    if label_column is not None
+                    else None
+                ),
                 "kind": normalise_kind(row[kind_column]),
                 "params": params,
                 "seed": seed,
             }
         )
     return pd.DataFrame(records)
+
+
+def parse_parameters(value: Any) -> dict[str, Any]:
+    """Parse ``"brightness=0.15;contrast=1.20"`` (or JSON) into a dict."""
+    if isinstance(value, Mapping):
+        return {str(key).strip().lower(): item for key, item in value.items()}
+    text = str(value).strip()
+    if not text or text.lower() in {"nan", "none", "null"}:
+        return {}
+    if text.startswith("{"):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, dict):
+                return {str(key).strip().lower(): item for key, item in parsed.items()}
+        except json.JSONDecodeError:
+            pass
+    params: dict[str, Any] = {}
+    for chunk in text.replace(";", ",").split(","):
+        if "=" not in chunk:
+            continue
+        key, raw = chunk.split("=", 1)
+        key = key.strip().lower()
+        if key:
+            params[key] = _coerce_number(raw.strip())
+    return params
 
 
 def _coerce_number(value: Any) -> Any:

@@ -1,0 +1,29 @@
+# Proposal: Reinhard colour normalisation + median denoising.
+#
+# Motivation (baseline failure modes):
+#   gaussian_noise    macro F1 0.29
+#   brightness/contrast macro F1 0.46
+# Denoising targets the first, normalisation targets the second.
+seed: 42
+
+data:
+  image_size: 224
+  color_space: hsv
+
+preprocess:
+  color: reinhard        # reference fitted on the training split only
+  denoise: median
+  denoise_kernel: 3
+  clahe: false
+
+features:
+  hist_bins: 16
+  include_quality: true
+
+model:
+  kind: logreg
+  C: 1.0
+  max_iter: 2000
+
+predict:
+  batch_size: 64
