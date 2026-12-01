@@ -240,3 +240,25 @@ def evaluate_predictions(
         merged["predicted_label"].astype(str).tolist(),
         merged["confidence"].astype(float).tolist(),
     )
+
+
+def breakdown_by(
+    cases: pd.DataFrame,
+    predictions: pd.DataFrame,
+    column: str = "kind",
+) -> dict[str, dict[str, Any]]:
+    """Metrics split by perturbation kind (or any case attribute)."""
+    if column not in cases.columns:
+        raise ManifestError(f"cases have no column {column!r}")
+    merged = cases.merge(predictions, on="image_id", how="inner", validate="one_to_one")
+    if merged.empty:
+        raise ManifestError("no prediction matched a robustness case")
+
+    results: dict[str, dict[str, Any]] = {}
+    for group_name, group in merged.groupby(column, sort=True):
+        results[str(group_name)] = classification_metrics(
+            group["label"].astype(str).tolist(),
+            group["predicted_label"].astype(str).tolist(),
+            group["confidence"].astype(float).tolist(),
+        )
+    return results

@@ -18,7 +18,7 @@ from typing import Any, Mapping
 import cv2
 import numpy as np
 
-SUPPORTED_KINDS: tuple[str, ...] = ("color", "jpeg", "blur", "noise")
+SUPPORTED_KINDS: tuple[str, ...] = ("color", "brightness_contrast", "jpeg", "blur", "noise")
 
 _ALIASES: dict[str, str] = {
     # colour / brightness / contrast
@@ -32,6 +32,11 @@ _ALIASES: dict[str, str] = {
     "saturation": "color",
     "photometric": "color",
     "intensity": "color",
+    # combined brightness + contrast (official manifest)
+    "brightness_contrast": "brightness_contrast",
+    "contrast_brightness": "brightness_contrast",
+    "brightnesscontrast": "brightness_contrast",
+    "bc": "brightness_contrast",
     # jpeg compression
     "jpg": "jpeg",
     "compression": "jpeg",
@@ -119,6 +124,8 @@ def apply_perturbation(
     canonical = normalise_kind(kind)
     if canonical == "color":
         return _apply_color(image, params)
+    if canonical == "brightness_contrast":
+        return _apply_brightness_contrast(image, params)
     if canonical == "jpeg":
         return _apply_jpeg(image, params)
     if canonical == "blur":
@@ -169,6 +176,22 @@ def _apply_color(image: np.ndarray, params: Mapping[str, Any]) -> np.ndarray:
         hsv[..., 1] = np.clip(hsv[..., 1].astype(np.float32) * _as_float(saturation, 1.0), 0, 255).astype(np.uint8)
         rgb = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB).astype(np.float32)
 
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def _apply_brightness_contrast(image: np.ndarray, params: Mapping[str, Any]) -> np.ndarray:
+    """Official perturbation: ``brightness=0.15;contrast=1.20``.
+
+    Brightness is an additive offset (a fraction of the 0-255 range when its
+    magnitude is at most 1) and contrast scales intensities around the mid-gray,
+    matching the usual ``(x - 127.5) * contrast + 127.5`` convention.
+    """
+    brightness = _as_float(_get(params, ("brightness", "delta", "offset", "beta"), None), 0.0)
+    contrast = _as_float(_get(params, ("contrast", "alpha", "factor", "gain"), None), 1.0)
+    if 0 < abs(brightness) <= 1.0:
+        brightness *= 255.0
+    rgb = image.astype(np.float32)
+    rgb = (rgb - 127.5) * contrast + 127.5 + brightness
     return np.clip(rgb, 0, 255).astype(np.uint8)
 
 

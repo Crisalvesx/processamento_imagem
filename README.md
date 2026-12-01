@@ -85,17 +85,125 @@ uv run pathoshift evaluate \
 with `confidence` in `[0, 1]`, and refuse to write when ids, labels or the
 confidence range break the contract.
 
+### Proposal: colour normalisation + denoising
+
+Motivation comes from the baseline failure modes below: Gaussian noise destroys
+the HSV descriptors, and brightness/contrast shift moves every histogram bin.
+`src/pathoshift/preprocess.py` implements a composable stage:
+
+| Option | Effect | Targets |
+|---|---|---|
+| `color: reinhard` | maps each tile to the CIELAB statistics of the training split (fitted on `train.csv` only) | brightness/contrast, scanner colour drift |
+| `denoise: median\|gaussian` | 3×3 smoothing before featurisation | additive noise |
+| `clahe: true` | local contrast equalisation on L | uneven illumination |
+
+Configurations: `configs/baseline.yaml` (none), `configs/proposal.yaml`
+(Reinhard + median), `configs/ablation_no_denoise.yaml` (Reinhard only) and
+`configs/ablation_no_normalization.yaml` (median only). The ablation is
+reproduced end to end with:
+
+```bash
+uv run python scripts/run_ablation.py --clean
+```
+
+### CNN in TensorFlow (GPU, optional)
+
+`pathoshift cnn-train` trains a MobileNetV3-Small (ImageNet weights) with a
+two-stage schedule: frozen backbone, then fine-tuning of the last blocks. The
+validation macro F1 drives checkpoint selection. Weights, preprocessing state and
+metadata are stored together, so inference is self-contained and offline.
+
+```bash
+# training (run on a GPU machine; --device cpu also works, just slower)
+uv run pathoshift cnn-train --config configs/cnn.yaml \
+  --manifest data/raw/train.csv --validation data/raw/validation.csv \
+  --images-root data/images --output outputs/cnn --device gpu
+
+# prediction for both submission files
+uv run pathoshift cnn-predict --model outputs/cnn \
+  --manifest data/raw/validation.csv --images-root data/images \
+  --robustness data/raw/robustness.csv \
+  --output predictions_validation.csv \
+  --robustness-output predictions_robustness.csv
+
+# same evaluation protocol as the baseline
+uv run pathoshift evaluate --manifest data/raw/validation.csv \
+  --predictions predictions_validation.csv \
+  --robustness-manifest data/raw/robustness.csv \
+  --robustness-predictions predictions_robustness.csv \
+  --images-root data/images --output outputs/metrics_cnn.json
+```
+
+Declared external assets: MobileNetV3-Small pre-trained on ImageNet (Keras
+application, downloaded once and stored locally). Use `--weights none` to train
+from scratch if the discipline's final policy forbids pre-trained weights.
+
 ### Research question
 
 Does stain/colour normalisation before the classifier reduce the macro-F1 drop
 under the colour/brightness perturbation of `robustness.csv`?
 
+### Results
+
+Protocol: train on `train.csv` (9,000), compare on `validation.csv` (2,250),
+final evaluation on `robustness.csv` (2,250 cases). Seed 42, `logreg` on the
+same descriptors in all variants.
+
+**Baseline**
+
+| Split | Accuracy | Macro F1 |
+|---|---|---|
+| validation | 0.8524 | 0.8528 |
+| robustness | 0.5276 | 0.5340 |
+
+Δ macro F1 = **−0.3188**
+
+**Controlled comparison and ablation** (`scripts/run_ablation.py`)
+
+| Variant | val F1-macro | rob F1-macro | Δ | val acc | rob acc | train s | infer s |
+|---|---|---|---|---|---|---|---|
+| baseline (no preprocessing) | 0.8528 | 0.5340 | −0.3188 | 0.8524 | 0.5276 | 185 | 37 |
+| **proposal** (Reinhard + median) | 0.8133 | **0.6166** | **−0.1967** | 0.8133 | 0.6173 | 357 | 86 |
+| ablation: Reinhard only | 0.8035 | 0.5641 | −0.2394 | 0.8040 | 0.5631 | 374 | 107 |
+| ablation: median only | 0.8503 | 0.5815 | −0.2688 | 0.8498 | 0.5893 | 77 | 27 |
+
+**Robustness macro F1 per perturbation**
+
+| Variant | blur | brightness/contrast | jpeg | noise |
+|---|---|---|---|---|
+| baseline | 0.4026 | 0.4566 | **0.7793** | 0.2941 |
+| proposal | **0.7100** | 0.4957 | 0.6393 | 0.5633 |
+| ablation: Reinhard only | 0.6050 | **0.5475** | 0.6388 | 0.3781 |
+| ablation: median only | 0.5251 | 0.4143 | 0.7198 | **0.5767** |
+
+Reading of the results:
+
+* The proposal raises robustness macro F1 by **+0.083 absolute (+15.5% relative)**
+  and cuts the validation→robustness drop from **−0.319 to −0.197**.
+* The gain is **not free**: validation macro F1 falls 0.040 (0.8528 → 0.8133).
+  The median filter removes high-frequency detail that separates STR/DEB in
+  clean tiles.
+* **Denoising drives the noise/blur gains** (noise 0.294 → 0.563, blur 0.403 →
+  0.710). Normalisation alone barely moves noise (0.378).
+* **Reinhard is what protects brightness/contrast**: median alone *hurts* it
+  (0.4566 → 0.4143), while Reinhard + median recovers to 0.4957 and Reinhard
+  alone reaches the best value (0.5475).
+* **JPEG is the honest loser**: 0.779 → 0.639. Median filtering removes exactly
+  the high-frequency content that survives compression; this must be reported
+  as a limitation, not hidden.
+* Worst classes remain STR, DEB and MUC in both settings — the same confusion,
+  so the proposal improves robustness broadly rather than patching one class.
+
+Cost: proposal inference is 86 s (validation) + 109 s (robustness) on CPU, well
+inside the 10-minute-per-manifest budget.
+
 ### Status
 
 - [x] Manifest ingestion, validation and the submission contract
-- [x] Deterministic perturbations (colour/brightness, JPEG, blur, noise)
-- [x] Local evaluator (accuracy, macro F1, per-class F1, confusion matrix)
+- [x] Deterministic perturbations (brightness/contrast, JPEG, blur, noise)
+- [x] Local evaluator (accuracy, macro F1, per-class F1, confusion matrix, per-perturbation breakdown)
 - [x] Classical baseline (HSV histograms + channel statistics + linear model)
-- [ ] Colour/stain normalisation proposal
-- [ ] Lightweight CNN in TensorFlow
-- [ ] Controlled comparison and validation-versus-robustness analysis
+- [x] Colour/stain normalisation proposal (Reinhard + median denoising)
+- [x] Controlled comparison and ablation
+- [x] Lightweight CNN in TensorFlow (script ready; training to be run on GPU)
+- [ ] Report (6 pages) and presentation

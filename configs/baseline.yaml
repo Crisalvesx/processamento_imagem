@@ -8,6 +8,13 @@ data:
   image_size: 224
   color_space: hsv
 
+preprocess:
+  # baseline: no transformation at all
+  color: none
+  denoise: none
+  denoise_kernel: 3
+  clahe: false
+
 features:
   hist_bins: 16
   include_quality: true
