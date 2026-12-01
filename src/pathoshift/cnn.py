@@ -130,6 +130,29 @@ def build_model(size: int, dropout: float, weights: str | None):
     return keras.Model(inputs, outputs, name="pathoshift_cnn"), backbone
 
 
+def _loss_with_smoothing(keras, num_classes: int, label_smoothing: float = 0.0):
+    """Sparse categorical cross-entropy that honours ``label_smoothing``.
+
+    Keras 3 removed ``label_smoothing`` from ``SparseCategoricalCrossentropy``
+    (it is only available on the dense ``CategoricalCrossentropy``). The model
+    outputs softmax probabilities, so we one-hot the integer targets on the fly
+    and delegate to ``categorical_crossentropy``, which still supports smoothing.
+    """
+    label_smoothing = float(label_smoothing)
+    if not 0.0 <= label_smoothing < 1.0:
+        raise ValueError(f"label_smoothing must be in [0, 1), got {label_smoothing}")
+
+    def loss_fn(y_true, y_pred):
+        indices = keras.ops.cast(keras.ops.reshape(y_true, (-1,)), "int32")
+        targets = keras.ops.one_hot(indices, num_classes)
+        return keras.losses.categorical_crossentropy(
+            targets, y_pred, label_smoothing=label_smoothing
+        )
+
+    loss_fn.__name__ = "sparse_categorical_crossentropy"
+    return loss_fn
+
+
 class MacroF1Callback:
     """Recomputes validation macro F1 each epoch, for monitoring and checkpointing."""
 
@@ -233,8 +256,8 @@ def train(
     val_labels = val_frame["label"].map(LABEL_TO_INDEX).to_numpy(dtype=np.int32)
 
     model, backbone = build_model(size, float(settings.get("dropout", 0.3)), weights)
-    loss = keras.losses.SparseCategoricalCrossentropy(
-        label_smoothing=float(settings.get("label_smoothing", 0.0))
+    loss = _loss_with_smoothing(
+        keras, len(LABELS), float(settings.get("label_smoothing", 0.0))
     )
 
     destination = Path(output_dir)
