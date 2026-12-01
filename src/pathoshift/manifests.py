@@ -287,7 +287,7 @@ def resolve_path(raw_path: str, images_root: Path | None = None) -> Path | None:
             options.append(Path(images_root) / candidate)
             options.append(Path(images_root) / candidate.name)
         options.append(candidate)
-        options.append(candidate.name)
+        options.append(Path(candidate.name))
     for option in options:
         if option.is_file():
             return option
