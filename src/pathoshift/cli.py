@@ -228,9 +228,6 @@ def _train_record(config_path: str, config: Mapping[str, Any], frame, model, ela
         "class_counts": manifests.class_distribution(frame),
         "feature_dim": model.features.get("dim"),
         "classes": model.labels,
-        "preprocess": (
-            model.preprocessor.describe() if model.preprocessor is not None else None
-        ),
         "train_seconds": round(elapsed, 2),
         "environment": environment(),
     }
@@ -303,41 +300,24 @@ def cmd_robustness(args) -> int:
     model = baseline.BaselineModel.load(args.model)
     model_config = model.config or config
 
-    validation = _load_manifest(args)
+    frame = _load_manifest(args)
     cases = manifests.read_robustness(args.robustness)
-
-    known = set(validation["image_id"])
-    unknown = sorted(set(cases["source_image_id"]) - known)
-    if unknown:
-        print(
-            f"warning: {len(unknown)} robustness cases reference images outside the "
-            f"manifest, e.g. {unknown[:3]}",
-            file=sys.stderr,
-        )
-    joined = cases[cases["source_image_id"].isin(known)].reset_index(drop=True)
+    # robustness.csv ids (robust_...) differ from validation ids: join on the
+    # source image, but keep the robustness id for the predictions file.
+    sources = frame.loc[:, ["image_id", "path"]].rename(columns={"image_id": "source_image_id"})
+    joined = cases.merge(sources, on="source_image_id", how="inner", validate="one_to_one")
     if joined.empty:
-        print(
-            "error: no source_image_id matched the validation manifest; "
-            "check --manifest and --robustness",
-            file=sys.stderr,
-        )
+        print("error: no source_image_id of robustness.csv matched the manifest", file=sys.stderr)
         return 2
     if len(joined) != len(cases):
-        print(f"warning: dropping {len(cases) - len(joined)} unmatched cases", file=sys.stderr)
-
-    if not joined["path"].astype(str).str.strip().any():
-        joined = joined.merge(
-            validation.rename(columns={"image_id": "source_image_id", "path": "fallback_path"})[
-                ["source_image_id", "fallback_path"]
-            ],
-            on="source_image_id",
-            how="left",
+        print(
+            f"warning: {len(cases) - len(joined)} robustness cases have no matching manifest image",
+            file=sys.stderr,
         )
-        joined["path"] = joined["fallback_path"]
-        joined = joined.drop(columns=["fallback_path"])
 
     size = int(model_config.get("data", {}).get("image_size", 224))
     save_dir = Path(args.save_images) if args.save_images else None
+    rows: list[dict[str, Any]] = []
     features: list[np.ndarray] = []
     from tqdm import tqdm
 
@@ -348,7 +328,7 @@ def cmd_robustness(args) -> int:
         perturbed = perturbations.apply_case(image, case, global_seed=int(model_config.get("seed", 42)))
         if save_dir is not None:
             perturbations.write_perturbed_image(perturbed, save_dir / f"{row.image_id}.png")
-        features.append(baseline.extract_features(perturbed, model_config, model.preprocessor))
+        features.append(baseline.extract_features(perturbed, model_config))
 
     matrix = np.stack(features)
     labels, confidence = model.predict(matrix)
@@ -383,18 +363,6 @@ def cmd_evaluate(args) -> int:
             f"robustness={robust['macro_f1']:.4f} "
             f"delta={payload['comparison']['delta_macro_f1']:+.4f}"
         )
-
-        if args.robustness_manifest:
-            cases = manifests.read_robustness(args.robustness_manifest)
-            breakdown = metrics.breakdown_by(cases, robust_predictions)
-            payload["robustness_by_kind"] = breakdown
-            print(f"\n{'perturbation':<22}{'n':>6}{'accuracy':>10}{'macroF1':>10}")
-            print("-" * 48)
-            for kind, values in breakdown.items():
-                print(
-                    f"{kind:<22}{values['n_samples']:>6}"
-                    f"{values['accuracy']:>10.4f}{values['macro_f1']:>10.4f}"
-                )
 
     payload["environment"] = environment()
     output = Path(args.output)
@@ -448,55 +416,6 @@ def _write_error_gallery(
 # --------------------------------------------------------------------------- #
 # parser
 # --------------------------------------------------------------------------- #
-def cmd_cnn_train(args) -> int:
-    """Train the TensorFlow CNN (intended for a GPU machine)."""
-    from . import cnn
-
-    config = load_config(args.config)
-    result = cnn.train(
-        config,
-        args.manifest,
-        _images_root(args),
-        args.output,
-        epochs=args.epochs,
-        batch_size=args.batch_size,
-        weights=args.weights,
-        device=args.device,
-        limit=args.limit,
-        validation_manifest=args.validation,
-    )
-    _print(
-        {
-            "output_dir": str(result.output_dir),
-            "device": result.device,
-            "train_seconds": round(result.train_seconds, 1),
-            "best_val_macro_f1": result.best_val_macro_f1,
-        }
-    )
-    return 0
-
-
-def cmd_cnn_predict(args) -> int:
-    """Predict with a trained CNN, including the robustness cases if asked."""
-    from . import cnn
-
-    written = cnn.predict(
-        args.model,
-        args.manifest,
-        _images_root(args),
-        args.output,
-        batch_size=args.batch_size,
-        device=args.device,
-        robustness_path=args.robustness,
-        robustness_output=args.robustness_output,
-        save_perturbed=args.save_images,
-        limit=args.limit,
-    )
-    for path in written:
-        print(f"wrote {path}")
-    return 0
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pathoshift",
@@ -574,35 +493,6 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--no-errors", action="store_true", help="skip the error gallery")
     evaluate.add_argument("--errors-per-class", type=int, default=4)
     evaluate.set_defaults(func=cmd_evaluate)
-
-    cnn_train = subparsers.add_parser(
-        "cnn-train", help="train the TensorFlow CNN (GPU recommended, not required)"
-    )
-    add_config(cnn_train)
-    cnn_train.add_argument("--manifest", required=True)
-    cnn_train.add_argument("--validation", required=True, help="manifest used for checkpoint selection")
-    cnn_train.add_argument("--output", default="outputs/cnn")
-    cnn_train.add_argument("--epochs", type=int, default=None)
-    cnn_train.add_argument("--batch-size", type=int, default=None)
-    cnn_train.add_argument("--weights", default=None, help="imagenet (default) or none")
-    cnn_train.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto")
-    cnn_train.add_argument("--limit", type=int, default=0, help="subsample for smoke tests")
-    cnn_train.set_defaults(func=cmd_cnn_train)
-
-    cnn_predict = subparsers.add_parser(
-        "cnn-predict", help="predict validation and robustness with a trained CNN"
-    )
-    cnn_predict.add_argument("--model", required=True, help="outputs/cnn directory or .keras file")
-    cnn_predict.add_argument("--manifest", required=True)
-    cnn_predict.add_argument("--robustness", default=None)
-    cnn_predict.add_argument("--robustness-output", default="predictions_robustness.csv")
-    cnn_predict.add_argument("--output", default="predictions_validation.csv")
-    cnn_predict.add_argument("--images-root", default=None)
-    cnn_predict.add_argument("--batch-size", type=int, default=32)
-    cnn_predict.add_argument("--device", choices=["auto", "gpu", "cpu"], default="auto")
-    cnn_predict.add_argument("--save-images", default=None)
-    cnn_predict.add_argument("--limit", type=int, default=0)
-    cnn_predict.set_defaults(func=cmd_cnn_predict)
 
     return parser
 
