@@ -18,12 +18,13 @@ from typing import Any, Mapping
 import cv2
 import numpy as np
 
-SUPPORTED_KINDS: tuple[str, ...] = ("color", "brightness_contrast", "jpeg", "blur", "noise")
+SUPPORTED_KINDS: tuple[str, ...] = ("color", "jpeg", "blur", "noise")
 
 _ALIASES: dict[str, str] = {
     # colour / brightness / contrast
     "colour": "color",
     "brightness": "color",
+    "brightness_contrast": "color",
     "contrast": "color",
     "brightness_color": "color",
     "color_jitter": "color",
@@ -32,11 +33,6 @@ _ALIASES: dict[str, str] = {
     "saturation": "color",
     "photometric": "color",
     "intensity": "color",
-    # combined brightness + contrast (official manifest)
-    "brightness_contrast": "brightness_contrast",
-    "contrast_brightness": "brightness_contrast",
-    "brightnesscontrast": "brightness_contrast",
-    "bc": "brightness_contrast",
     # jpeg compression
     "jpg": "jpeg",
     "compression": "jpeg",
@@ -124,8 +120,6 @@ def apply_perturbation(
     canonical = normalise_kind(kind)
     if canonical == "color":
         return _apply_color(image, params)
-    if canonical == "brightness_contrast":
-        return _apply_brightness_contrast(image, params)
     if canonical == "jpeg":
         return _apply_jpeg(image, params)
     if canonical == "blur":
@@ -134,9 +128,16 @@ def apply_perturbation(
 
 
 def apply_case(image: np.ndarray, row: Mapping[str, Any], global_seed: int = 0) -> np.ndarray:
-    """Apply one row of the robustness manifest to *image*."""
-    seed = row.get("seed") or 0
-    image_seed = case_seed(str(row.get("image_id", "")), int(seed) or global_seed)
+    """Apply one row of the robustness manifest to *image*.
+
+    The seed written in ``robustness.csv`` is used as is (it is already unique
+    per image); the hash fallback only exists for manifests without a seed.
+    """
+    raw_seed = row.get("seed")
+    if _is_null(raw_seed) or int(_as_float(raw_seed, 0)) == 0:
+        image_seed = case_seed(str(row.get("image_id", "")), global_seed)
+    else:
+        image_seed = int(_as_float(raw_seed, 0))
     return apply_perturbation(image, row.get("kind"), row.get("params") or {}, image_seed)
 
 
@@ -146,6 +147,18 @@ def _apply_color(image: np.ndarray, params: Mapping[str, Any]) -> np.ndarray:
     An offset whose magnitude is at most 1 is interpreted as a fraction of the
     0-255 range, matching how manifests usually express brightness shifts.
     """
+    contrast_value = _get(params, ("contrast",), None)
+    if contrast_value is not None:
+        # Official format (brightness=0.15;contrast=1.20), working on [0, 1]:
+        #   out = (x - 0.5) * contrast + 0.5 + brightness
+        # i.e. contrast stretches around mid-grey and brightness is an additive
+        # shift of the full intensity range. Interpretation declared in the report.
+        brightness = _as_float(_get(params, ("brightness",), None), 0.0)
+        contrast = _as_float(contrast_value, 1.0)
+        scaled = image.astype(np.float32) / 255.0
+        scaled = (scaled - 0.5) * np.float32(contrast) + np.float32(0.5) + np.float32(brightness)
+        return np.rint(np.clip(scaled, 0.0, 1.0) * 255.0).astype(np.uint8)
+
     gain = _as_float(_get(params, GAIN_KEYS, None), 1.0)
     offset = _as_float(_get(params, OFFSET_KEYS, None), 0.0)
     if 0 < abs(offset) <= 1.0:
@@ -176,22 +189,6 @@ def _apply_color(image: np.ndarray, params: Mapping[str, Any]) -> np.ndarray:
         hsv[..., 1] = np.clip(hsv[..., 1].astype(np.float32) * _as_float(saturation, 1.0), 0, 255).astype(np.uint8)
         rgb = cv2.cvtColor(hsv, cv2.COLOR_HSV2RGB).astype(np.float32)
 
-    return np.clip(rgb, 0, 255).astype(np.uint8)
-
-
-def _apply_brightness_contrast(image: np.ndarray, params: Mapping[str, Any]) -> np.ndarray:
-    """Official perturbation: ``brightness=0.15;contrast=1.20``.
-
-    Brightness is an additive offset (a fraction of the 0-255 range when its
-    magnitude is at most 1) and contrast scales intensities around the mid-gray,
-    matching the usual ``(x - 127.5) * contrast + 127.5`` convention.
-    """
-    brightness = _as_float(_get(params, ("brightness", "delta", "offset", "beta"), None), 0.0)
-    contrast = _as_float(_get(params, ("contrast", "alpha", "factor", "gain"), None), 1.0)
-    if 0 < abs(brightness) <= 1.0:
-        brightness *= 255.0
-    rgb = image.astype(np.float32)
-    rgb = (rgb - 127.5) * contrast + 127.5 + brightness
     return np.clip(rgb, 0, 255).astype(np.uint8)
 
 
@@ -230,7 +227,7 @@ def _apply_noise(image: np.ndarray, params: Mapping[str, Any], seed: int) -> np.
         mean *= 255.0
     rng = np.random.default_rng(seed)
     noise = rng.normal(loc=mean, scale=sigma, size=image.shape)
-    return np.clip(image.astype(np.float32) + noise, 0, 255).astype(np.uint8)
+    return np.rint(np.clip(image.astype(np.float32) + noise, 0, 255)).astype(np.uint8)
 
 
 def summarise_cases(frame) -> dict[str, int]:

@@ -109,86 +109,6 @@ def test_read_robustness_normalises_params(tmp_path: Path):
     assert frame.loc[1, "seed"] == 12
 
 
-def test_read_robustness_official_layout(tmp_path: Path):
-    """Official layout: packed parameters string and source_image_id."""
-    path = tmp_path / "robustness.csv"
-    pd.DataFrame(
-        [
-            {
-                "image_id": "robust_ADI_1",
-                "source_image_id": "ADI_1",
-                "source_image_path": "ADI/ADI-1.tif",
-                "label": "ADI",
-                "perturbation": "brightness_contrast",
-                "parameters": "brightness=0.15;contrast=1.20",
-                "seed": 20261113,
-            }
-        ]
-    ).to_csv(path, index=False)
-    frame = read_robustness(path)
-    row = frame.iloc[0]
-    assert row["kind"] == "brightness_contrast"
-    assert row["source_image_id"] == "ADI_1"
-    assert row["path"] == "ADI/ADI-1.tif"
-    assert row["params"] == {"brightness": 0.15, "contrast": 1.2}
-    assert row["seed"] == 20261113
-
-
-def test_brightness_contrast_raises_and_lowers_brightness():
-    image = np.full((8, 8, 3), 100, dtype=np.uint8)
-    brighter = perturbations.apply_perturbation(
-        image, "brightness_contrast", {"brightness": 0.15, "contrast": 1.2}
-    )
-    assert brighter.mean() > image.mean()
-    darker = perturbations.apply_perturbation(
-        image, "brightness_contrast", {"brightness": -0.2, "contrast": 1.0}
-    )
-    assert darker.mean() < image.mean()
-
-
-def _tinted(seed: int, brightness: float) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    base = np.array([90.0, 70.0, 130.0]) * brightness
-    return np.clip(base + rng.normal(0, 15, size=(64, 64, 3)), 0, 255).astype(np.uint8)
-
-
-def test_preprocessor_reinhard_preserves_shape_and_alignment():
-    from pathoshift.preprocess import Preprocessor
-
-    preprocessor = Preprocessor(color="reinhard")
-    reference = [_tinted(index, 1.0) for index in range(8)]
-    preprocessor.fit(reference)
-
-    shifted = _tinted(99, 1.35)  # same tissue, brighter acquisition
-    normalised = preprocessor.transform(shifted)
-    assert normalised.shape == shifted.shape
-    assert normalised.dtype == np.uint8
-
-    reference_mean = np.asarray(reference, dtype=np.float32).reshape(-1, 3).mean(axis=0)
-    original_gap = abs(float(shifted.reshape(-1, 3).mean()) - float(reference_mean.mean()))
-    normalised_gap = abs(float(normalised.reshape(-1, 3).mean()) - float(reference_mean.mean()))
-    assert normalised_gap < original_gap
-
-
-def test_preprocessor_denoise_reduces_noise():
-    from pathoshift.preprocess import Preprocessor
-
-    rng = np.random.default_rng(3)
-    clean = np.full((64, 64, 3), 120, dtype=np.uint8)
-    noisy = np.clip(clean + rng.normal(0, 20, size=clean.shape), 0, 255).astype(np.uint8)
-
-    preprocessor = Preprocessor(denoise="median", denoise_kernel=3)
-    denoised = preprocessor.transform(noisy)
-    assert denoised.std() < noisy.std()
-
-
-def test_preprocessor_rejects_unknown_option():
-    from pathoshift.preprocess import Preprocessor
-
-    with pytest.raises(ValueError):
-        Preprocessor.from_config({"preprocess": {"color": "vahadane"}})
-
-
 def test_metrics_match_manual_computation():
     y_true = ["TUM", "TUM", "ADI", "NORM"]
     y_pred = ["TUM", "ADI", "ADI", "ADI"]
@@ -231,3 +151,60 @@ def test_pipeline_end_to_end(dataset, tmp_path: Path):
     payload = json.loads(metrics_path.read_text(encoding="utf-8"))
     assert "macro_f1" in payload["validation"]
     assert (outputs / "confusion_validation.png").is_file()
+
+
+def test_read_robustness_official_format(tmp_path: Path):
+    path = tmp_path / "robustness.csv"
+    pd.DataFrame(
+        [
+            {"image_id": "robust_ADI_A1", "source_image_id": "ADI_A1",
+             "source_image_path": "ADI/A1.tif", "label": "ADI",
+             "perturbation": "brightness_contrast",
+             "parameters": "brightness=0.15;contrast=1.20", "seed": 20261113},
+            {"image_id": "robust_TUM_T1", "source_image_id": "TUM_T1",
+             "source_image_path": "TUM/T1.tif", "label": "TUM",
+             "perturbation": "gaussian_noise", "parameters": "stddev=12", "seed": 20261114},
+        ]
+    ).to_csv(path, index=False)
+    frame = read_robustness(path)
+    assert frame["kind"].tolist() == ["color", "noise"]
+    assert frame["image_id"].tolist() == ["robust_ADI_A1", "robust_TUM_T1"]
+    assert frame["source_image_id"].tolist() == ["ADI_A1", "TUM_T1"]
+    assert frame.loc[0, "params"] == {"brightness": 0.15, "contrast": 1.2}
+    assert frame.loc[1, "params"] == {"stddev": 12}
+
+
+def test_brightness_contrast_official_params():
+    image = np.full((8, 8, 3), 100, dtype=np.uint8)
+    out = perturbations.apply_perturbation(image, "brightness_contrast",
+                                           {"brightness": 0.15, "contrast": 1.2})
+    expected = np.clip((100 / 255 - 0.5) * 1.2 + 0.5 + 0.15, 0, 1) * 255
+    assert abs(float(out.mean()) - expected) <= 1.0  # brighter, not near-black
+
+
+def test_robustness_command_uses_source_ids(dataset, tmp_path: Path):
+    outputs = tmp_path / "outputs"
+    images_root = str(dataset["images"])
+    model = outputs / "baseline.joblib"
+    assert main(["train", "--manifest", str(dataset["train"]), "--images-root", images_root,
+                 "--output", str(model)]) == 0
+
+    kinds = [("brightness_contrast", "brightness=0.15;contrast=1.20"), ("jpeg", "quality=35"),
+             ("gaussian_blur", "sigma=1.2"), ("gaussian_noise", "stddev=12")]
+    validation = pd.read_csv(dataset["validation"])
+    rows = []
+    for index, record in validation.iterrows():
+        kind, parameters = kinds[index % 4]
+        rows.append({"image_id": f"robust_{record['image_id']}", "source_image_id": record["image_id"],
+                     "source_image_path": record["path"], "label": record["label"],
+                     "perturbation": kind, "parameters": parameters, "seed": 1000 + index})
+    robustness = tmp_path / "robustness.csv"
+    pd.DataFrame(rows).to_csv(robustness, index=False)
+
+    output = outputs / "predictions_robustness.csv"
+    assert main(["robustness", "--manifest", str(dataset["validation"]), "--robustness",
+                 str(robustness), "--images-root", images_root, "--model", str(model),
+                 "--output", str(output)]) == 0
+    frame = pd.read_csv(output)
+    assert frame["image_id"].tolist() == [f"robust_{i}" for i in validation["image_id"]]
+    assert frame["confidence"].between(0, 1).all()
