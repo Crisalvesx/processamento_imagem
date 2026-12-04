@@ -154,48 +154,53 @@ same descriptors in all variants.
 | Split | Accuracy | Macro F1 |
 |---|---|---|
 | validation | 0.8524 | 0.8528 |
-| robustness | 0.5276 | 0.5340 |
+| robustness | 0.5280 | 0.5340 |
 
-Δ macro F1 = **−0.3188**
+Δ macro F1 = **−0.3187**
 
 **Controlled comparison and ablation** (`scripts/run_ablation.py`)
 
 | Variant | val F1-macro | rob F1-macro | Δ | val acc | rob acc | train s | infer s |
 |---|---|---|---|---|---|---|---|
-| baseline (no preprocessing) | 0.8528 | 0.5340 | −0.3188 | 0.8524 | 0.5276 | 185 | 37 |
-| **proposal** (Reinhard + median) | 0.8133 | **0.6166** | **−0.1967** | 0.8133 | 0.6173 | 357 | 86 |
-| ablation: Reinhard only | 0.8035 | 0.5641 | −0.2394 | 0.8040 | 0.5631 | 374 | 107 |
-| ablation: median only | 0.8503 | 0.5815 | −0.2688 | 0.8498 | 0.5893 | 77 | 27 |
+| baseline (no preprocessing) | 0.8528 | 0.5340 | −0.3187 | 0.8524 | 0.5280 | 185 | 32 |
+| **proposal** (Reinhard + median) | 0.8133 | **0.6182** | **−0.1951** | 0.8133 | 0.6187 | 357 | 88 |
+| ablation: Reinhard only | 0.8035 | 0.5608 | −0.2427 | 0.8040 | 0.5604 | 374 | 76 |
+| ablation: median only | 0.8503 | 0.5838 | −0.2665 | 0.8498 | 0.5916 | 77 | 26 |
 
 **Robustness macro F1 per perturbation**
 
-| Variant | blur | brightness/contrast | jpeg | noise |
+| Variant | blur | color (bright./contrast) | jpeg | noise |
 |---|---|---|---|---|
-| baseline | 0.4026 | 0.4566 | **0.7793** | 0.2941 |
-| proposal | **0.7100** | 0.4957 | 0.6393 | 0.5633 |
-| ablation: Reinhard only | 0.6050 | **0.5475** | 0.6388 | 0.3781 |
-| ablation: median only | 0.5251 | 0.4143 | 0.7198 | **0.5767** |
+| baseline | 0.4026 | 0.4468 | **0.7793** | 0.3000 |
+| proposal | **0.7100** | 0.5092 | 0.6393 | 0.5592 |
+| ablation: Reinhard only | 0.6050 | **0.5353** | 0.6388 | 0.3794 |
+| ablation: median only | 0.5251 | 0.4136 | 0.7198 | **0.5870** |
 
 Reading of the results:
 
-* The proposal raises robustness macro F1 by **+0.083 absolute (+15.5% relative)**
-  and cuts the validation→robustness drop from **−0.319 to −0.197**.
+* The proposal raises robustness macro F1 by **+0.084 absolute (+15.8% relative)**
+  and cuts the validation→robustness drop from **−0.319 to −0.195**.
 * The gain is **not free**: validation macro F1 falls 0.040 (0.8528 → 0.8133).
   The median filter removes high-frequency detail that separates STR/DEB in
   clean tiles.
-* **Denoising drives the noise/blur gains** (noise 0.294 → 0.563, blur 0.403 →
-  0.710). Normalisation alone barely moves noise (0.378).
-* **Reinhard is what protects brightness/contrast**: median alone *hurts* it
-  (0.4566 → 0.4143), while Reinhard + median recovers to 0.4957 and Reinhard
-  alone reaches the best value (0.5475).
+* **Denoising drives the noise/blur gains** (noise 0.300 → 0.559, blur 0.403 →
+  0.710). Normalisation alone barely moves noise (0.379).
+* **Reinhard is what protects colour/brightness**: median alone *hurts* it
+  (0.4468 → 0.4136), while Reinhard + median recovers to 0.5092 and Reinhard
+  alone reaches the best value (0.5353).
 * **JPEG is the honest loser**: 0.779 → 0.639. Median filtering removes exactly
   the high-frequency content that survives compression; this must be reported
   as a limitation, not hidden.
 * Worst classes remain STR, DEB and MUC in both settings — the same confusion,
   so the proposal improves robustness broadly rather than patching one class.
 
-Cost: proposal inference is 86 s (validation) + 109 s (robustness) on CPU, well
+Cost: proposal inference is 88 s (validation) + 83 s (robustness) on CPU, well
 inside the 10-minute-per-manifest budget.
+
+Perturbation semantics: `color` is the official `brightness_contrast` case
+(`brightness=0.15;contrast=1.20`), applied as
+`out = (x − 0.5)·contrast + 0.5 + brightness` on the [0, 1] range; the per-case
+`seed` from `robustness.csv` is used directly for the Gaussian noise.
 
 ### Status
 
