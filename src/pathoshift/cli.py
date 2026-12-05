@@ -227,6 +227,7 @@ def _train_record(config_path: str, config: Mapping[str, Any], frame, model, ela
         "n_train": int(len(frame)),
         "class_counts": manifests.class_distribution(frame),
         "feature_dim": model.features.get("dim"),
+        "preprocess": model.features.get("preprocess"),
         "classes": model.labels,
         "train_seconds": round(elapsed, 2),
         "environment": environment(),
@@ -316,6 +317,7 @@ def cmd_robustness(args) -> int:
         )
 
     size = int(model_config.get("data", {}).get("image_size", 224))
+    preprocessor = getattr(model, "preprocessor", None)  # same stage used at training time
     save_dir = Path(args.save_images) if args.save_images else None
     rows: list[dict[str, Any]] = []
     features: list[np.ndarray] = []
@@ -328,7 +330,11 @@ def cmd_robustness(args) -> int:
         perturbed = perturbations.apply_case(image, case, global_seed=int(model_config.get("seed", 42)))
         if save_dir is not None:
             perturbations.write_perturbed_image(perturbed, save_dir / f"{row.image_id}.png")
-        features.append(baseline.extract_features(perturbed, model_config))
+        # order: perturb -> preprocess -> features -> classifier
+        model_input = perturbed
+        if preprocessor is not None and preprocessor.enabled:
+            model_input = preprocessor.transform(perturbed)
+        features.append(baseline.extract_features(model_input, model_config))
 
     matrix = np.stack(features)
     labels, confidence = model.predict(matrix)
@@ -358,6 +364,27 @@ def cmd_evaluate(args) -> int:
         print(metrics.format_table(robust))
         payload["robustness"] = robust
         payload["comparison"] = metrics.compare(result, robust)
+        if args.robustness_manifest:
+            kinds = manifests.read_robustness(args.robustness_manifest)[["image_id", "kind"]]
+            joined = (
+                robust_frame.loc[:, ["image_id", "label"]]
+                .merge(kinds, on="image_id")
+                .merge(robust_predictions[["image_id", "predicted_label"]], on="image_id")
+            )
+            by_kind = {}
+            for kind, group in joined.groupby("kind"):
+                part = metrics.classification_metrics(
+                    group["label"].tolist(), group["predicted_label"].tolist()
+                )
+                by_kind[kind] = {
+                    "n": part["n_samples"],
+                    "accuracy": part["accuracy"],
+                    "macro_f1": part["macro_f1"],
+                }
+            payload["robustness_by_perturbation"] = by_kind
+            print("\nmacro F1 por perturbação")
+            for kind, values in by_kind.items():
+                print(f"  {kind:<6} n={values['n']:<5} macro_f1={values['macro_f1']:.4f} accuracy={values['accuracy']:.4f}")
         print(
             f"\nmacro F1: validation={result['macro_f1']:.4f} "
             f"robustness={robust['macro_f1']:.4f} "

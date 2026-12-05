@@ -16,7 +16,6 @@ import numpy as np
 from tqdm import tqdm
 
 from .images import background_fraction, focus_score, load_from_manifest, to_hsv
-from .preprocess import Preprocessor
 from .manifests import resolve_path
 
 EPS = 1e-8
@@ -30,6 +29,7 @@ class BaselineModel:
     labels: list[str]
     features: dict[str, Any] = field(default_factory=dict)
     config: dict[str, Any] = field(default_factory=dict)
+    #: fitted pathoshift.preprocess.Preprocessor, or None when the model uses raw tiles
     preprocessor: Any = None
 
     def predict(self, features: np.ndarray) -> tuple[list[str], np.ndarray]:
@@ -55,18 +55,12 @@ def _channel_histogram(channel: np.ndarray, bins: int, value_range: tuple[float,
     return hist / (hist.sum() + EPS)
 
 
-def extract_features(
-    image: np.ndarray,
-    config: Mapping[str, Any],
-    preprocessor: Any = None,
-) -> np.ndarray:
+def extract_features(image: np.ndarray, config: Mapping[str, Any]) -> np.ndarray:
     """Build a fixed-length descriptor from one RGB image.
 
     Composition: normalised HSV histograms (colour), per-channel statistics
     (stain intensity) and two quality descriptors (focus and background).
     """
-    if preprocessor is not None:
-        image = preprocessor.transform(image)
     features_cfg = config.get("features", {})
     bins = int(features_cfg.get("hist_bins", 16))
     include_quality = bool(features_cfg.get("include_quality", True))
@@ -89,12 +83,41 @@ def extract_features(
     return np.concatenate(parts).astype(np.float32)
 
 
+def preprocessing_requested(config: Mapping[str, Any]) -> bool:
+    """True when the config asks for any preprocessing step."""
+    settings = config.get("preprocess", {}) or {}
+    return (
+        str(settings.get("color", "none")).strip().lower() != "none"
+        or str(settings.get("denoise", "none")).strip().lower() != "none"
+        or bool(settings.get("clahe", False))
+    )
+
+
+def fit_preprocessor(frame, images_root: str | Path | None, config: Mapping[str, Any]):
+    """Build the preprocessor from the config; its reference is fitted on TRAIN images only."""
+    if not preprocessing_requested(config):
+        return None
+    from .preprocess import Preprocessor  # lazy: scikit-image is only needed here
+
+    preprocessor = Preprocessor.from_config(config)
+    if preprocessor.color == "reinhard":
+        root = Path(images_root) if images_root else None
+        size = int(config.get("data", {}).get("image_size", 224))
+        seed = int(config.get("seed", 42))
+        sample = frame.sample(n=min(len(frame), 400), random_state=seed)
+        preprocessor.fit(
+            load_from_manifest(row.path, root, size=size)
+            for row in sample.itertuples(index=False)
+        )
+    return preprocessor
+
+
 def build_features(
     frame,
     images_root: str | Path | None,
     config: Mapping[str, Any],
     show_progress: bool = True,
-    preprocessor: Any = None,
+    preprocessor=None,
 ) -> np.ndarray:
     root = Path(images_root) if images_root else None
     size = int(config.get("data", {}).get("image_size", 224))
@@ -104,7 +127,9 @@ def build_features(
         iterator = tqdm(iterator, total=len(frame), desc="features", unit="img")
     for row in iterator:
         image = load_from_manifest(row.path, root, size=size)
-        rows.append(extract_features(image, config, preprocessor))
+        if preprocessor is not None and preprocessor.enabled:
+            image = preprocessor.transform(image)
+        rows.append(extract_features(image, config))
     if not rows:
         raise ValueError("no images to featurise")
     return np.stack(rows)
@@ -147,18 +172,7 @@ def train_baseline(
 ) -> BaselineModel:
     if "label" not in frame.columns or frame["label"].isna().any():
         raise ValueError("training manifest must contain labels for every image")
-
-    preprocessor = Preprocessor.from_config(config)
-    if preprocessor.color == "reinhard":
-        root = Path(images_root) if images_root else None
-        sample = frame.sample(
-            n=min(len(frame), 400), random_state=int(config.get("seed", 42))
-        )
-        preprocessor.fit(
-            load_from_manifest(row.path, root, size=int(config.get("data", {}).get("image_size", 224)))
-            for row in sample.itertuples(index=False)
-        )
-
+    preprocessor = fit_preprocessor(frame, images_root, config)
     matrix = build_features(frame, images_root, config, preprocessor=preprocessor)
     target = frame["label"].astype(str).to_numpy()
     estimator = build_estimator(config)
@@ -166,7 +180,10 @@ def train_baseline(
     return BaselineModel(
         pipeline=estimator,
         labels=[str(value) for value in estimator.classes_],
-        features={"dim": int(matrix.shape[1])},
+        features={
+            "dim": int(matrix.shape[1]),
+            "preprocess": preprocessor.describe() if preprocessor is not None else None,
+        },
         config=dict(config),
         preprocessor=preprocessor,
     )
@@ -192,11 +209,10 @@ def predict_manifest(
     frame,
     images_root: str | Path | None,
     model: BaselineModel,
-    config: Mapping[str, Any] | None = None,
+    config: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
-    effective = config or model.config or {}
     matrix = build_features(
-        frame, images_root, effective, preprocessor=model.preprocessor
+        frame, images_root, config, preprocessor=getattr(model, "preprocessor", None)
     )
     labels, confidence = model.predict(matrix)
     return [

@@ -208,3 +208,73 @@ def test_robustness_command_uses_source_ids(dataset, tmp_path: Path):
     frame = pd.read_csv(output)
     assert frame["image_id"].tolist() == [f"robust_{i}" for i in validation["image_id"]]
     assert frame["confidence"].between(0, 1).all()
+
+
+def _write_config(path: Path, color: str, denoise: str) -> Path:
+    path.write_text(
+        "seed: 42\n"
+        "data:\n  image_size: 32\n"
+        f"preprocess:\n  color: {color}\n  denoise: {denoise}\n  denoise_kernel: 3\n  clahe: false\n"
+        "features:\n  hist_bins: 8\n  include_quality: true\n"
+        "model:\n  kind: logreg\n  C: 1.0\n  max_iter: 500\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_preprocessing_is_fitted_stored_and_reused(dataset, tmp_path: Path):
+    config = _write_config(tmp_path / "proposal.yaml", "reinhard", "median")
+    images_root = str(dataset["images"])
+    model_path = tmp_path / "out" / "model.joblib"
+    assert main(["train", "--config", str(config), "--manifest", str(dataset["train"]),
+                 "--images-root", images_root, "--output", str(model_path)]) == 0
+
+    from pathoshift.baseline import BaselineModel
+    model = BaselineModel.load(model_path)
+    assert model.preprocessor is not None and model.preprocessor.enabled
+    assert model.preprocessor.mean is not None  # reference fitted on training tiles
+    assert model.features["preprocess"]["color"] == "reinhard"
+
+    predictions = tmp_path / "out" / "predictions_validation.csv"
+    assert main(["predict", "--config", str(config), "--manifest", str(dataset["validation"]),
+                 "--images-root", images_root, "--model", str(model_path),
+                 "--output", str(predictions)]) == 0
+    assert len(pd.read_csv(predictions)) == 9
+
+
+def test_no_preprocessing_keeps_baseline_unchanged(dataset, tmp_path: Path):
+    config = _write_config(tmp_path / "baseline.yaml", "none", "none")
+    model_path = tmp_path / "base" / "model.joblib"
+    assert main(["train", "--config", str(config), "--manifest", str(dataset["train"]),
+                 "--images-root", str(dataset["images"]), "--output", str(model_path)]) == 0
+    from pathoshift.baseline import BaselineModel
+    assert BaselineModel.load(model_path).preprocessor is None
+
+
+def test_robustness_applies_preprocessing_after_perturbation(dataset, tmp_path: Path):
+    config = _write_config(tmp_path / "proposal.yaml", "reinhard", "median")
+    images_root = str(dataset["images"])
+    model_path = tmp_path / "out" / "model.joblib"
+    main(["train", "--config", str(config), "--manifest", str(dataset["train"]),
+          "--images-root", images_root, "--output", str(model_path)])
+    validation = pd.read_csv(dataset["validation"])
+    kinds = ["brightness_contrast", "jpeg", "gaussian_blur", "gaussian_noise"]
+    params = ["brightness=0.15;contrast=1.20", "quality=35", "sigma=1.2", "stddev=12"]
+    rows = [{"image_id": f"robust_{r.image_id}", "source_image_id": r.image_id,
+             "source_image_path": r.path, "label": r.label, "perturbation": kinds[i % 4],
+             "parameters": params[i % 4], "seed": 500 + i} for i, r in enumerate(validation.itertuples())]
+    robustness = tmp_path / "robustness.csv"
+    pd.DataFrame(rows).to_csv(robustness, index=False)
+    output = tmp_path / "out" / "predictions_robustness.csv"
+    assert main(["robustness", "--config", str(config), "--manifest", str(dataset["validation"]),
+                 "--robustness", str(robustness), "--images-root", images_root,
+                 "--model", str(model_path), "--output", str(output)]) == 0
+    val_pred = tmp_path / "out" / "predictions_validation.csv"
+    main(["predict", "--config", str(config), "--manifest", str(dataset["validation"]),
+          "--images-root", images_root, "--model", str(model_path), "--output", str(val_pred)])
+    metrics_path = tmp_path / "out" / "metrics.json"
+    assert main(["evaluate", "--manifest", str(dataset["validation"]), "--predictions", str(val_pred),
+                 "--robustness-predictions", str(output), "--robustness-manifest", str(robustness),
+                 "--no-errors", "--output", str(metrics_path)]) == 0
+    payload = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert set(payload["robustness_by_perturbation"]) == {"color", "jpeg", "blur", "noise"}
