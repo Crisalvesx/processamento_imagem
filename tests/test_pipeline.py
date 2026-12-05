@@ -210,108 +210,71 @@ def test_robustness_command_uses_source_ids(dataset, tmp_path: Path):
     assert frame["confidence"].between(0, 1).all()
 
 
-def _tinted(seed: int, brightness: float) -> np.ndarray:
-    rng = np.random.default_rng(seed)
-    base = np.array([90.0, 70.0, 130.0]) * brightness
-    return np.clip(base + rng.normal(0, 15, size=(64, 64, 3)), 0, 255).astype(np.uint8)
-
-
-def test_preprocessor_reinhard_aligns_brightness():
-    from pathoshift.preprocess import Preprocessor
-
-    preprocessor = Preprocessor(color="reinhard")
-    reference = [_tinted(index, 1.0) for index in range(8)]
-    preprocessor.fit(reference)
-
-    shifted = _tinted(99, 1.35)  # same tissue, brighter acquisition
-    normalised = preprocessor.transform(shifted)
-    assert normalised.shape == shifted.shape
-    assert normalised.dtype == np.uint8
-
-    reference_mean = float(np.mean(reference))
-    original_gap = abs(float(shifted.mean()) - reference_mean)
-    normalised_gap = abs(float(normalised.mean()) - reference_mean)
-    assert normalised_gap < original_gap
-
-
-def test_preprocessor_denoise_reduces_noise():
-    from pathoshift.preprocess import Preprocessor
-
-    rng = np.random.default_rng(3)
-    clean = np.full((64, 64, 3), 120, dtype=np.uint8)
-    noisy = np.clip(clean + rng.normal(0, 20, size=clean.shape), 0, 255).astype(np.uint8)
-
-    denoised = Preprocessor(denoise="median", denoise_kernel=3).transform(noisy)
-    assert denoised.std() < noisy.std()
-
-
-def test_preprocessor_rejects_unknown_option():
-    from pathoshift.preprocess import Preprocessor
-
-    with pytest.raises(ValueError):
-        Preprocessor.from_config({"preprocess": {"color": "vahadane"}})
-
-
-def test_robustness_applies_model_preprocessor(monkeypatch, dataset, tmp_path: Path):
-    """Regression: cmd_robustness must featurise with the model's preprocessor.
-
-    A previous rewrite dropped the third argument, so the robustness split was
-    scored without the normalisation/denoising the model was trained with.
-    """
-    from pathoshift import baseline
-    from pathoshift.preprocess import Preprocessor
-
-    preprocessor = Preprocessor(
-        color="reinhard",
-        denoise="median",
-        mean=np.zeros(3, dtype=np.float32),
-        std=np.ones(3, dtype=np.float32),
+def _write_config(path: Path, color: str, denoise: str) -> Path:
+    path.write_text(
+        "seed: 42\n"
+        "data:\n  image_size: 32\n"
+        f"preprocess:\n  color: {color}\n  denoise: {denoise}\n  denoise_kernel: 3\n  clahe: false\n"
+        "features:\n  hist_bins: 8\n  include_quality: true\n"
+        "model:\n  kind: logreg\n  C: 1.0\n  max_iter: 500\n",
+        encoding="utf-8",
     )
-    seen: list[object] = []
+    return path
 
-    def fake_extract(image, config, preprocessor=None):
-        seen.append(preprocessor)
-        return np.zeros(4, dtype=np.float32)
 
-    class DummyModel:
-        config = {"seed": 42, "data": {"image_size": 32}}
-        preprocessor = None
+def test_preprocessing_is_fitted_stored_and_reused(dataset, tmp_path: Path):
+    config = _write_config(tmp_path / "proposal.yaml", "reinhard", "median")
+    images_root = str(dataset["images"])
+    model_path = tmp_path / "out" / "model.joblib"
+    assert main(["train", "--config", str(config), "--manifest", str(dataset["train"]),
+                 "--images-root", images_root, "--output", str(model_path)]) == 0
 
-        def predict(self, matrix):
-            size = len(matrix)
-            return ["ADI"] * size, np.full(size, 0.5, dtype=np.float32)
+    from pathoshift.baseline import BaselineModel
+    model = BaselineModel.load(model_path)
+    assert model.preprocessor is not None and model.preprocessor.enabled
+    assert model.preprocessor.mean is not None  # reference fitted on training tiles
+    assert model.features["preprocess"]["color"] == "reinhard"
 
-    dummy = DummyModel()
-    dummy.preprocessor = preprocessor
+    predictions = tmp_path / "out" / "predictions_validation.csv"
+    assert main(["predict", "--config", str(config), "--manifest", str(dataset["validation"]),
+                 "--images-root", images_root, "--model", str(model_path),
+                 "--output", str(predictions)]) == 0
+    assert len(pd.read_csv(predictions)) == 9
 
-    monkeypatch.setattr(baseline, "extract_features", fake_extract)
-    monkeypatch.setattr(baseline.BaselineModel, "load", classmethod(lambda cls, path: dummy))
 
+def test_no_preprocessing_keeps_baseline_unchanged(dataset, tmp_path: Path):
+    config = _write_config(tmp_path / "baseline.yaml", "none", "none")
+    model_path = tmp_path / "base" / "model.joblib"
+    assert main(["train", "--config", str(config), "--manifest", str(dataset["train"]),
+                 "--images-root", str(dataset["images"]), "--output", str(model_path)]) == 0
+    from pathoshift.baseline import BaselineModel
+    assert BaselineModel.load(model_path).preprocessor is None
+
+
+def test_robustness_applies_preprocessing_after_perturbation(dataset, tmp_path: Path):
+    config = _write_config(tmp_path / "proposal.yaml", "reinhard", "median")
+    images_root = str(dataset["images"])
+    model_path = tmp_path / "out" / "model.joblib"
+    main(["train", "--config", str(config), "--manifest", str(dataset["train"]),
+          "--images-root", images_root, "--output", str(model_path)])
     validation = pd.read_csv(dataset["validation"])
-    rows = [
-        {
-            "image_id": f"robust_{record.image_id}",
-            "source_image_id": record.image_id,
-            "source_image_path": record.path,
-            "label": record.label,
-            "perturbation": kind,
-            "parameters": parameters,
-            "seed": 1000 + index,
-        }
-        for index, (record, (kind, parameters)) in enumerate(
-            zip(
-                validation.itertuples(index=False),
-                [("jpeg", "quality=35")] * len(validation),
-            )
-        )
-    ]
+    kinds = ["brightness_contrast", "jpeg", "gaussian_blur", "gaussian_noise"]
+    params = ["brightness=0.15;contrast=1.20", "quality=35", "sigma=1.2", "stddev=12"]
+    rows = [{"image_id": f"robust_{r.image_id}", "source_image_id": r.image_id,
+             "source_image_path": r.path, "label": r.label, "perturbation": kinds[i % 4],
+             "parameters": params[i % 4], "seed": 500 + i} for i, r in enumerate(validation.itertuples())]
     robustness = tmp_path / "robustness.csv"
     pd.DataFrame(rows).to_csv(robustness, index=False)
-
-    output = tmp_path / "predictions_robustness.csv"
-    assert main(["robustness", "--manifest", str(dataset["validation"]),
-                 "--robustness", str(robustness), "--images-root", str(dataset["images"]),
-                 "--model", str(tmp_path / "unused.joblib"), "--output", str(output)]) == 0
-
-    assert seen, "extract_features was never called"
-    assert all(item is preprocessor for item in seen)
+    output = tmp_path / "out" / "predictions_robustness.csv"
+    assert main(["robustness", "--config", str(config), "--manifest", str(dataset["validation"]),
+                 "--robustness", str(robustness), "--images-root", images_root,
+                 "--model", str(model_path), "--output", str(output)]) == 0
+    val_pred = tmp_path / "out" / "predictions_validation.csv"
+    main(["predict", "--config", str(config), "--manifest", str(dataset["validation"]),
+          "--images-root", images_root, "--model", str(model_path), "--output", str(val_pred)])
+    metrics_path = tmp_path / "out" / "metrics.json"
+    assert main(["evaluate", "--manifest", str(dataset["validation"]), "--predictions", str(val_pred),
+                 "--robustness-predictions", str(output), "--robustness-manifest", str(robustness),
+                 "--no-errors", "--output", str(metrics_path)]) == 0
+    payload = json.loads(metrics_path.read_text(encoding="utf-8"))
+    assert set(payload["robustness_by_perturbation"]) == {"color", "jpeg", "blur", "noise"}

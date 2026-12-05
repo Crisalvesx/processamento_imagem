@@ -1,21 +1,21 @@
-"""Proposal: preprocessing that targets the observed failure modes.
+"""Proposal: preprocessing that targets the perturbations named in the assignment.
 
-The baseline collapses under Gaussian noise (macro F1 0.29) and brightness /
-contrast shift (0.46). Those two perturbations are exactly the ones a
-colour-normalisation plus denoising stage can attack:
+The assignment evaluates robustness to colour/brightness shift, JPEG
+compression, Gaussian blur and Gaussian noise. Two stages are proposed for the
+two perturbations that classical colour descriptors cannot ignore:
 
 ``denoise``
-    ``median`` or ``gaussian`` filtering suppresses the additive noise that the
-    HSV descriptors cannot ignore.
+    ``median`` or ``gaussian`` filtering suppresses additive noise.
 ``color``
-    Reinhard normalisation maps every tile to the stain statistics of the
+    Reinhard normalisation maps every tile to the colour statistics of the
     training set in CIELAB, removing global colour/brightness/contrast drift.
 ``clahe``
     local contrast equalisation on the L channel, optional ablation axis.
 
 The reference statistics are fitted **on the training split only** and stored in
 the model artifact, so validation and robustness inference reuse exactly the
-same transformation (no leakage, no drift between runs).
+same transformation (no leakage, no drift between runs). Hyperparameters are
+fixed beforehand and are not tuned on ``robustness.csv``.
 """
 
 from __future__ import annotations
@@ -73,16 +73,20 @@ class Preprocessor:
         """Estimate the Reinhard reference from training images."""
         if self.color != "reinhard":
             return self
-        samples: list[np.ndarray] = []
+        means: list[np.ndarray] = []
+        stds: list[np.ndarray] = []
         for index, image in enumerate(images):
             if index >= max_images:
                 break
-            samples.append(_to_lab(image).reshape(-1, 3))
-        if not samples:
+            flat = _to_lab(image).reshape(-1, 3)
+            means.append(flat.mean(axis=0))
+            stds.append(flat.std(axis=0))
+        if not means:
             raise ValueError("cannot fit the colour reference without images")
-        stacked = np.concatenate(samples, axis=0)
-        self.mean = stacked.mean(axis=0).astype(np.float32)
-        self.std = stacked.std(axis=0).astype(np.float32) + 1e-6
+        # Average of the per-image statistics (as in Reinhard et al.), so the target
+        # std is comparable with the per-image std used in transform().
+        self.mean = np.mean(means, axis=0).astype(np.float32)
+        self.std = np.mean(stds, axis=0).astype(np.float32) + 1e-6
         return self
 
     def transform(self, image: np.ndarray) -> np.ndarray:
@@ -130,7 +134,7 @@ def _to_lab(image: np.ndarray) -> np.ndarray:
 
 def _from_lab(lab: np.ndarray) -> np.ndarray:
     rgb = lab2rgb(lab)
-    return np.clip(rgb * 255.0, 0, 255).astype(np.uint8)
+    return np.rint(np.clip(rgb * 255.0, 0, 255)).astype(np.uint8)
 
 
 def _odd(kernel: int) -> int:
