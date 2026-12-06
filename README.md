@@ -162,40 +162,40 @@ same descriptors in all variants.
 
 | Variant | val F1-macro | rob F1-macro | Δ | val acc | rob acc | train s | infer s |
 |---|---|---|---|---|---|---|---|
-| baseline (no preprocessing) | 0.8528 | 0.5340 | −0.3187 | 0.8524 | 0.5280 | 185 | 32 |
-| **proposal** (Reinhard + median) | 0.8133 | **0.6182** | **−0.1951** | 0.8133 | 0.6187 | 357 | 88 |
-| ablation: Reinhard only | 0.8035 | 0.5608 | −0.2427 | 0.8040 | 0.5604 | 374 | 76 |
-| ablation: median only | 0.8503 | 0.5838 | −0.2665 | 0.8498 | 0.5916 | 77 | 26 |
+| baseline (no preprocessing) | 0.8528 | 0.5340 | −0.3187 | 0.8524 | 0.5280 | 231 | 65 |
+| **proposal** (Reinhard + median) | 0.7994 | **0.6217** | **−0.1777** | 0.7991 | 0.6191 | 330 | 81 |
+| ablation: Reinhard only | 0.7982 | 0.5663 | −0.2319 | 0.7982 | 0.5622 | 327 | 81 |
+| ablation: median only | 0.8503 | 0.5838 | −0.2665 | 0.8498 | 0.5916 | 85 | 23 |
 
 **Robustness macro F1 per perturbation**
 
 | Variant | blur | color (bright./contrast) | jpeg | noise |
 |---|---|---|---|---|
 | baseline | 0.4026 | 0.4468 | **0.7793** | 0.3000 |
-| proposal | **0.7100** | 0.5092 | 0.6393 | 0.5592 |
-| ablation: Reinhard only | 0.6050 | **0.5353** | 0.6388 | 0.3794 |
+| proposal | **0.7012** | **0.5096** | 0.6581 | 0.5863 |
+| ablation: Reinhard only | 0.6462 | 0.5025 | 0.6344 | 0.4271 |
 | ablation: median only | 0.5251 | 0.4136 | 0.7198 | **0.5870** |
 
 Reading of the results:
 
-* The proposal raises robustness macro F1 by **+0.084 absolute (+15.8% relative)**
-  and cuts the validation→robustness drop from **−0.319 to −0.195**.
-* The gain is **not free**: validation macro F1 falls 0.040 (0.8528 → 0.8133).
+* The proposal raises robustness macro F1 by **+0.088 absolute (+16.4% relative)**
+  and cuts the validation→robustness drop from **−0.319 to −0.178**.
+* The gain is **not free**: validation macro F1 falls 0.053 (0.8528 → 0.7994).
   The median filter removes high-frequency detail that separates STR/DEB in
   clean tiles.
-* **Denoising drives the noise/blur gains** (noise 0.300 → 0.559, blur 0.403 →
-  0.710). Normalisation alone barely moves noise (0.379).
+* **Denoising drives the noise/blur gains** (noise 0.300 → 0.586, blur 0.403 →
+  0.701). Normalisation alone barely moves noise (0.427).
 * **Reinhard is what protects colour/brightness**: median alone *hurts* it
-  (0.4468 → 0.4136), while Reinhard + median recovers to 0.5092 and Reinhard
-  alone reaches the best value (0.5353).
-* **JPEG is the honest loser**: 0.779 → 0.639. Median filtering removes exactly
-  the high-frequency content that survives compression; this must be reported
-  as a limitation, not hidden.
-* Worst classes remain STR, DEB and MUC in both settings — the same confusion,
+  (0.4468 → 0.4136), while Reinhard + median recovers to 0.5096 and Reinhard
+  alone reaches 0.5025.
+* **JPEG remains the honest loser**: 0.779 → 0.658. Median filtering removes
+  exactly the high-frequency content that survives compression; this must be
+  reported as a limitation, not hidden.
+* Worst classes remain STR and DEB in both settings (plus MUS on robustness),
   so the proposal improves robustness broadly rather than patching one class.
 
-Cost: proposal inference is 88 s (validation) + 83 s (robustness) on CPU, well
-inside the 10-minute-per-manifest budget.
+Cost: proposal training 330 s; inference 81 s (validation) + 86 s (robustness)
+on CPU, well inside the 10-minute-per-manifest budget.
 
 Perturbation semantics: `color` is the official `brightness_contrast` case
 (`brightness=0.15;contrast=1.20`), applied as

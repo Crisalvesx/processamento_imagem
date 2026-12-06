@@ -37,7 +37,7 @@ def main() -> int:
     parser.add_argument("--config", required=True)
     parser.add_argument("--name", required=True, help="folder name under outputs/")
     parser.add_argument("--data", default="data/raw", help="folder with the CSVs")
-    parser.add_argument("--images-root", default="data/raw/images")
+    parser.add_argument("--images-root", default="data/images")
     parser.add_argument("--robustness", action="store_true", help="also run robustness.csv (once per config!)")
     parser.add_argument("--retrain", action="store_true", help="train even if the model already exists")
     args = parser.parse_args()

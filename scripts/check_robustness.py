@@ -26,8 +26,8 @@ from pathoshift import LABELS, images, manifests, perturbations
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--robustness", default="data/raw/robustness.csv")
-    parser.add_argument("--predictions", default="outputs/predictions_robustness.csv")
-    parser.add_argument("--images-root", default="data/raw/images")
+    parser.add_argument("--predictions", default="predictions_robustness.csv")
+    parser.add_argument("--images-root", default="data/images")
     parser.add_argument("--output", default="outputs/robustness_check.png")
     parser.add_argument("--sample", type=int, default=20, help="images per perturbation for the effect check")
     args = parser.parse_args()

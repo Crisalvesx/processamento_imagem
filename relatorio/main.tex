@@ -1,0 +1,263 @@
+% Relatório final -- PathoShift Mini Challenge
+% Disciplina de Processamento de Imagens -- 2026
+\documentclass[10pt,conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{graphicx}
+\graphicspath{{figs/}}
+\DeclareGraphicsExtensions{.pdf,.png,.jpg,.jpeg}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{url}
+\usepackage[caption=false,font=footnotesize]{subfig}
+\usepackage{booktabs}
+
+\interdisplaylinepenalty=2500
+
+\newif\iffinal
+\finaltrue
+
+\begin{document}
+
+\title{PathoShift-CRC: normalização de cor e denoising para classificação robusta de tecidos colorretais}
+
+\author{\IEEEauthorblockN{Equipe PathoShift}
+\IEEEauthorblockA{Disciplina de Processamento de Imagens\\
+Trabalho Final --- Dezembro de 2026}}
+
+\maketitle
+
+\begin{abstract}
+Classificadores de imagens histopatológicas perdem desempenho quando a aquisição muda de cor, foco ou compressão. Este trabalho compara um baseline clássico e uma proposta de pré-processamento no subconjunto PathoShift-CRC (nove classes de tecido colorretal, 11.250 tiles de 224$\times$224). O baseline usa histogramas HSV, estatísticas de canal e um classificador linear; a proposta acrescenta normalização de cor Reinhard em CIELAB, ajustada apenas no treino, e filtragem mediana. Em validação, o baseline obtém F1-macro 0,8528 e a proposta 0,7994. Sob as quatro perturbações oficiais, o baseline cai para 0,5340 e a proposta para 0,6217: a queda validação$\rightarrow$robustez diminui de $-0{,}3187$ para $-0{,}1777$, com ganhos em ruído e desfoque e perda em JPEG. O resultado é um compromisso mensurável, não uma vitória universal.
+\end{abstract}
+
+\section{Introdução}
+\label{sec:intro}
+
+A classificação de tecidos em imagens H\&E é sensível a variações de coloração, iluminação, foco e compressão. Em patologia digital, essas variações aparecem entre lâminas, scanners e laboratórios, e um modelo treinado em um domínio pode degradar em outro. Este trabalho não tem finalidade diagnóstica: as predições são resultados experimentais em dados públicos e anonimizados.
+
+O objetivo é medir se uma etapa de pré-processamento melhora a robustez de um classificador simples sem comprometer excessivamente o desempenho em imagens limpas. A pergunta de investigação é: \emph{a normalização de cor combinada ao denoising reduz a queda de F1-macro sob perturbações de cor/brilho, desfoque, ruído e compressão?} A hipótese é que sim para ruído, desfoque e cor/brilho, mas não necessariamente para JPEG, pois o filtro suaviza altas frequências que sobrevivem à compressão.
+
+As contribuições são: (i) um pipeline reproduzível de inspeção, treino, predição e avaliação; (ii) uma comparação controlada com ablação dos dois componentes da proposta; (iii) avaliação nas quatro perturbações oficiais; (iv) análise de acertos e falhas e discussão de riscos de generalização.
+
+\section{Dados e Partições}
+\label{sec:dados}
+
+\subsection{Descrição e inspeção inicial}
+
+O pacote contém 11.250 tiles RGB de 224$\times$224, extraídos do NCT-CRC-HE-100K-NONORM~\cite{Kather2019}, em nove classes: ADI, BACK, DEB, LYM, MUC, MUS, NORM, STR e TUM. A Tabela~\ref{tab:dados} resume as partições. O treino é estritamente \texttt{train.csv} (9.000 imagens, 1.000 por classe); \texttt{validation.csv} (2.250, 250 por classe) serve para comparação e escolha; \texttt{robustness.csv} contém 2.250 perturbações aplicadas às imagens de validação e é usado apenas na avaliação final.
+
+\begin{table}[!t]
+\caption{Dados e partições oficiais.}
+\label{tab:dados}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Arquivo & Imagens & Uso & Classe \\
+\midrule
+\texttt{train.csv} & 9.000 & treino & 1.000 \\
+\texttt{validation.csv} & 2.250 & seleção & 250 \\
+\texttt{robustness.csv} & 2.250 casos & teste final & 250 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A inspeção mostrou classes balanceadas e dimensões uniformes (224$\times$224$\times$3). As médias RGB variam de tons claros (BACK) a rosa/roxo intenso (TUM, DEB), e a saturação e o foco têm cauda larga: a variância do Laplaciano vai de 2,8 (percentil 5) a 1.717 (percentil 95), e a fração de fundo chega a 1,0 em alguns tiles. Há, portanto, imagens quase vazias e imagens com muito contraste, o que motiva descritores de cor, foco e fundo. A Fig.~\ref{fig:dataset} mostra um exemplo de cada classe.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig_dataset.png}
+\caption{Um tile de cada uma das nove classes. A morfologia e a coloração variam bastante; BACK e ADI são predominantemente claros, enquanto LYM, DEB e TUM têm alta densidade de núcleos ou detritos.}
+\label{fig:dataset}
+\end{figure}
+
+\subsection{Aproveitamento da etapa anterior}
+
+A ingestão e validação de manifestos, a inspeção inicial, o baseline clássico e o avaliador local foram desenvolvidos na etapa anterior e reaproveitados. Nesta entrega foram adicionados ou modificados: a normalização Reinhard ajustada somente no treino, o denoising mediano, a ablação controlada, a avaliação por perturbação e a integração do mesmo pré-processamento na inferência de robustez. O baseline foi reexecutado nos manifestos atuais, de modo que todos os números deste relatório vêm do mesmo código e da mesma seed (42).
+
+\section{Pré-processamento}
+\label{sec:preproc}
+
+Cada imagem é lida como RGB \texttt{uint8}, redimensionada para 224$\times$224 por interpolação bilinear quando necessário e, conforme a configuração, passa por:
+
+\begin{enumerate}
+\item \textbf{Denoising mediano 3$\times$3}: filtro não linear que substitui cada pixel pela mediana da vizinhança. É eficaz contra ruído aditivo e preserva melhor as bordas do que a média, mas remove detalhes finos.
+\item \textbf{Normalização Reinhard em CIELAB}: para cada imagem, calcula-se a média e o desvio por canal em CIELAB e aplica-se $(x-\mu)/\sigma\cdot\sigma_{\text{ref}}+\mu_{\text{ref}}$. A referência $(\mu_{\text{ref}},\sigma_{\text{ref}})$ é estimada em 400 imagens de \texttt{train.csv} apenas, pela média das estatísticas por imagem, e armazenada no artefato do modelo. Assim, validação e robustez usam exatamente a mesma transformação, sem vazamento.
+\item \textbf{CLAHE opcional} no canal L, não utilizada na configuração final.
+\end{enumerate}
+
+A ordem é deliberada: primeiro reduz-se ruído de alta frequência, depois se corrige o desvio global de cor. A Fig.~\ref{fig:preproc} ilustra as etapas. A justificativa vem dos modos de falha do baseline: ruído e desfoque destroem histogramas de cor e a medida de foco; variações globais de brilho/contraste deslocam todos os bins. O denoising ataca o primeiro grupo e a normalização, o segundo.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig_preprocess.png}
+\caption{Da esquerda para a direita: tile original; após mediana 3$\times$3; após Reinhard + mediana (proposta); e um caso de ruído gaussiano após a proposta. O denoising reduz o ruído, mas não o elimina completamente em $\sigma=12$.}
+\label{fig:preproc}
+\end{figure*}
+
+Após o pré-processamento, cada imagem é descrita por 56 atributos: histogramas normalizados de H (0--180), S e V (0--255), com 16 bins cada (48 dimensões); média e desvio por canal RGB (6); e dois descritores de qualidade (2) --- variância do Laplaciano (foco) e fração de pixels de fundo (saturação $<0{,}10$ e valor $>0{,}80$). A escolha de HSV é intencional: separa matiz de intensidade, o que ajuda sob variação de iluminação. Não foram usados Fourier, detecção de bordas ou segmentação por regiões; a proposta prioriza operações simples, interpretáveis e baratas, adequadas ao limite de 10 min de inferência.
+
+\section{Baseline e Proposta}
+\label{sec:modelos}
+
+\subsection{Baseline reproduzível}
+
+O baseline não aplica pré-processamento. A representação de 56 dimensões alimenta um \texttt{StandardScaler} seguido de regressão logística ($C=1$, \texttt{max\_iter}=2000, seed 42, implementação scikit-learn~\cite{pedregosa2011}). A semente fixa, o arquivo de configuração e o ambiente registrado tornam o treino reproduzível. Uma alternativa de Random Forest (300 árvores) está disponível no código, mas não foi usada nos resultados para manter o classificador idêntico entre variantes.
+
+\subsection{Proposta e ablação}
+
+A proposta usa Reinhard + mediana antes dos mesmos 56 atributos e do mesmo classificador. Para atribuir os ganhos, a comparação é fatorial: baseline (nenhum), só Reinhard, só mediana e proposta (ambos). Assim, cada componente é isolado sob o mesmo protocolo, mesma seed e mesmas partições.
+
+\subsection{CNN opcional}
+
+Uma CNN MobileNetV3-Small~\cite{howard2019} com pesos ImageNet foi implementada para experimentação futura. Um teste de fumaça com 900 imagens de treino e 7 épocas atingiu F1-macro de validação 0,7225, mas o treino completo não foi concluído a tempo; por isso a CNN \emph{não} faz parte dos resultados finais nem dos CSVs submetidos. Os pesos pré-treinados são declarados por transparência; nenhuma inferência externa foi usada.
+
+\section{Protocolo Experimental}
+\label{sec:protocolo}
+
+Todos os modelos são treinados apenas em \texttt{train.csv}. \texttt{validation.csv} é usado para comparar as quatro variantes; \texttt{robustness.csv} é avaliado uma única vez, depois de fixadas as configurações. Não há retreino nem ajuste com base na robustez.
+
+As perturbações oficiais são aplicadas de forma determinística, com a seed de cada linha: \emph{blur} gaussiano ($\sigma=1{,}2$, $n=562$), \emph{color} ($brightness=0{,}15$, $contrast=1{,}20$, $n=563$), JPEG ($q=35$, $n=563$) e ruído gaussiano ($\sigma=12$, $n=562$). A perturbação é aplicada à imagem original e, em seguida, o pré-processamento do modelo é executado --- a ordem correta para simular um sistema real. As métricas são acurácia, F1-macro, precisão, revocação e F1 por classe, além da matriz de confusão e do F1-macro por perturbação. O indicador principal de robustez é $\Delta = \text{F1-macro}_{\text{rob}}-\text{F1-macro}_{\text{val}}$; valores negativos indicam degradação.
+
+O experimento roda em CPU AMD64 com 8 núcleos lógicos, Windows 10, sem GPU. O tempo de treino foi 231 s para o baseline e 330 s para a proposta; a inferência levou 65 s/81 s na validação e 45 s/86 s na robustez, dentro do limite de 10 min por manifesto. O ambiente usa Python 3.13, scikit-learn 1.9.1 e OpenCV 5.0.
+
+\section{Resultados}
+\label{sec:resultados}
+
+\subsection{Desempenho geral}
+
+A Tabela~\ref{tab:geral} apresenta a comparação. O baseline é mais forte em validação (0,8528), mas cai 0,3187 sob perturbação. A proposta perde 0,0534 em validação e ganha 0,0877 em robustez, reduzindo a queda para 0,1777 (cerca de 44\% menor). Em termos relativos, a robustez sobe 16,4\%.
+
+\begin{table*}[!t]
+\caption{Comparação controlada. F1-macro e acurácia em validação (2.250) e robustez (2.250); tempos em segundos.}
+\label{tab:geral}
+\centering
+\footnotesize
+\begin{tabular}{lcccccc}
+\toprule
+Variante & F1 val. & F1 rob. & $\Delta$ & Acurácia val. & Acurácia rob. & Treino (s) \\
+\midrule
+Baseline (sem pré-proc.) & \textbf{0,8528} & 0,5340 & $-0{,}3187$ & 0,8524 & 0,5280 & 231 \\
+Proposta (Reinhard + mediana) & 0,7994 & \textbf{0,6217} & $\mathbf{-0{,}1777}$ & 0,7991 & 0,6191 & 330 \\
+Ablação: só Reinhard & 0,7982 & 0,5663 & $-0{,}2319$ & 0,7982 & 0,5622 & 327 \\
+Ablação: só mediana & 0,8503 & 0,5838 & $-0{,}2665$ & 0,8498 & 0,5916 & 85 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Efeito por perturbação}
+
+A Tabela~\ref{tab:pert} e a Fig.~\ref{fig:ablation} mostram que o ganho não é uniforme. A mediana é responsável por ruído (0,3000 $\rightarrow$ 0,5863) e desfoque (0,4026 $\rightarrow$ 0,7012). Reinhard protege cor/brilho: a mediana isolada piora essa condição (0,4468 $\rightarrow$ 0,4136), enquanto Reinhard + mediana chega a 0,5096. O preço aparece no JPEG: 0,7793 $\rightarrow$ 0,6581, pois a suavização remove altas frequências que a compressão preserva. Esse é um resultado negativo bem medido, não um artefato.
+
+\begin{table}[!t]
+\caption{F1-macro por perturbação (2.250 casos).}
+\label{tab:pert}
+\centering
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Variante & blur & color & jpeg & noise \\
+\midrule
+Baseline & 0,4026 & 0,4468 & \textbf{0,7793} & 0,3000 \\
+Proposta & \textbf{0,7012} & \textbf{0,5096} & 0,6581 & 0,5863 \\
+Só Reinhard & 0,6462 & 0,5025 & 0,6344 & 0,4271 \\
+Só mediana & 0,5251 & 0,4136 & 0,7198 & \textbf{0,5870} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig_ablation.png}
+\caption{F1-macro por perturbação para as quatro variantes. O ganho da proposta concentra-se em desfoque e ruído; o baseline permanece melhor em JPEG.}
+\label{fig:ablation}
+\end{figure*}
+
+\subsection{Desempenho por classe}
+
+A Tabela~\ref{tab:classe} detalha o F1 por classe. No baseline, STR (0,693) e DEB (0,726) já são as classes mais difíceis em validação; na robustez, STR cai a 0,378 e DEB a 0,396. A proposta eleva STR para 0,527 e DEB para 0,459, mas essas seguem sendo as piores classes; LYM é a melhor (0,844). O padrão de confusão é o mesmo nos dois modelos --- DEB, STR, MUC e MUS compartilham estroma, muco e detritos ---, o que indica que a proposta melhora a robustez de forma ampla, em vez de corrigir uma classe isolada.
+
+\begin{table}[!t]
+\caption{F1 por classe: baseline (B) e proposta (P).}
+\label{tab:classe}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcccc}
+\toprule
+Classe & B val. & P val. & B rob. & P rob. \\
+\midrule
+ADI & 0,978 & 0,959 & 0,720 & 0,687 \\
+BACK & 0,986 & 0,936 & 0,802 & 0,604 \\
+DEB & 0,726 & 0,658 & 0,396 & 0,459 \\
+LYM & 0,980 & 0,923 & 0,729 & \textbf{0,844} \\
+MUC & 0,855 & 0,774 & 0,406 & 0,628 \\
+MUS & 0,819 & 0,751 & 0,499 & 0,515 \\
+NORM & 0,793 & 0,745 & 0,435 & 0,602 \\
+STR & 0,693 & 0,650 & 0,378 & 0,527 \\
+TUM & 0,845 & 0,799 & 0,441 & 0,730 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A Fig.~\ref{fig:confusion} contrasta as matrizes de confusão da proposta. Em validação, os erros concentram-se em DEB$\rightarrow$STR (48), STR$\rightarrow$DEB (33) e NORM$\rightarrow$MUC (27). Na robustez, a diagonal encolhe de forma generalizada, com confusões adicionais entre MUS, STR e DEB. Não há colapso de uma única classe, mas perda difusa de separabilidade.
+
+\begin{figure*}[!t]
+\centering
+\subfloat[Validação (F1-macro 0,7994)]{\includegraphics[width=0.47\textwidth]{confusion_validation.png}\label{fig:conf-val}}
+\hfil
+\subfloat[Robustez (F1-macro 0,6217)]{\includegraphics[width=0.47\textwidth]{confusion_robustness.png}\label{fig:conf-rob}}
+\caption{Matrizes de confusão da proposta. A perturbação reduz a diagonal e espalha erros entre classes morfologicamente próximas.}
+\label{fig:confusion}
+\end{figure*}
+
+\section{Análise de Erros}
+\label{sec:erros}
+
+A Fig.~\ref{fig:erros} combina acertos e falhas da proposta em validação. Os acertos mostram casos típicos e de alta confiança de TUM, STR, DEB e LYM. As falhas exibidas são os quatro erros de maior confiança, o que é particularmente informativo: o modelo erra com confiança acima de 0,99.
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig_errors.png}
+\caption{Acertos (linha superior, em verde) e falhas (linha inferior, em vermelho) da proposta em validação, com rótulo verdadeiro $\rightarrow$ predito e confiança. Os erros são os de maior confiança.}
+\label{fig:erros}
+\end{figure*}
+
+Os erros principais são DEB$\rightarrow$MUC (confiança 1,00), BACK$\rightarrow$DEB (0,99), DEB$\rightarrow$BACK (0,99) e LYM$\rightarrow$NORM (0,99). DEB é uma classe de detritos e debris, frequentemente confundida com MUC (muco) e BACK (fundo), porque compartilham regiões pálidas e material amorfo. LYM, com alta densidade de núcleos pequenos, pode se parecer com NORM em tiles muito corados. A confiança alta nesses erros sugere que a probabilidade do modelo é pouco calibrada para casos ambiguus; uma análise de calibração seria necessária antes de qualquer uso de ``confiança'' como triagem.
+
+A galeria também mostra o limite da proposta: ela não corrige ambiguidades morfológicas. O ganho vem de reduzir a sensibilidade a ruído e cor, não de melhorar a representação de textura. Isso é coerente com o uso de histogramas de cor e estatísticas globais, que descartam arranjo espacial.
+
+\section{Limitações e Riscos de Generalização}
+\label{sec:limitacoes}
+
+\begin{itemize}
+\item \textbf{Sem teste independente.} \texttt{robustness.csv} perturba as mesmas 2.250 imagens de validação; não há imagens novas. O $\Delta$ mede robustez a perturbações, não generalização para novos pacientes, centros ou scanners.
+\item \textbf{Sem identificação de paciente.} O dataset não fornece IDs de paciente por tile. A divisão treino--validação é estratificada por classe, mas não por paciente; tiles da mesma lâmina podem aparecer em partições diferentes. Isso limita qualquer alegação de generalização clínica.
+\item \textbf{Domínio único.} Treino e avaliação vêm de um único conjunto H\&E colorretal. Não avaliamos o conjunto externo CRC-VAL-HE-7K, outros laboratórios, outras colorações ou outras escalas.
+\item \textbf{Representação global.} Histogramas e estatísticas descartam geometria e textura espacial; classes com morfologia sobreposta (DEB, STR, MUC, MUS) permanecem confundíveis.
+\item \textbf{Compromisso do filtro.} A mediana melhora ruído/desfoque, mas piora JPEG e remove detalhes finos; o kernel 3$\times$3 foi fixado, sem varredura de severidade.
+\item \textbf{Confiança não calibrada.} Os erros de maior confiança chegam a 0,99--1,00; a probabilidade não deve ser interpretada como probabilidade clínica.
+\item \textbf{CNN incompleta.} A CNN foi implementada e testada apenas em regime de fumaça; não há resultado final que permita compará-la à proposta.
+\end{itemize}
+
+Em imagens médicas, o risco central é a mudança de domínio: um modelo pode parecer bom em validação e falhar em outro scanner ou população. Há também risco de viés de seleção (tiles de tecido Tumoral e não tumoral não representam a distribuição de um serviço real), de automação excessiva e de uso indevido fora de pesquisa. Este trabalho não produz laudo, diagnóstico ou recomendação clínica. Antes de qualquer uso assistencial seriam necessários validação externa, divisão por paciente, análise de calibração, estudo de subgrupos e aprovação ética/regulatória.
+
+\section{AI-Assisted Engineering}
+\label{sec:ia}
+
+Ferramentas de IA generativa foram usadas como assistente de programação, depuração, documentação e redação. Elas apoiaram a implementação do pipeline, a organização dos experimentos e a preparação das figuras e tabelas. Todo o código foi executado localmente; os resultados foram verificados com a suíte de testes (13 testes de contrato, determinismo, métricas e ponta a ponta) e com a reprodução dos números apresentados. Nenhum dado foi enviado a serviços externos de inferência, e o conjunto de robustez não foi usado para escolher hiperparâmetros.
+
+O único modelo pré-treinado declarado é o MobileNetV3-Small com pesos ImageNet, implementado para experimentação e não utilizado nos resultados finais. Os dados vêm do pacote oficial da disciplina, derivado do NCT-CRC-HE-100K-NONORM. A equipe permanece responsável por revisar o código, explicar as escolhas e validar os resultados.
+
+\section{Conclusão}
+\label{sec:conclusao}
+
+A hipótese foi parcialmente confirmada. A combinação Reinhard + mediana aumenta o F1-macro de robustez de 0,5340 para 0,6217 e reduz a queda validação$\rightarrow$robustez de 0,3187 para 0,1777, com ganhos claros em ruído e desfoque. O custo é uma perda de 0,0534 em validação e uma piora em JPEG (0,7793 $\rightarrow$ 0,6581). Não há almoço grátis: o filtro que ajuda ruído e desfoque prejudica compressão.
+
+O resultado é coerente com a hipótese e com a análise de erros: a proposta melhora a estabilidade global, mas não resolve ambiguidades morfológicas nem substitui validação externa. Como trabalho futuro, propõem-se: varredura de severidade das perturbações; comparação RGB/HSV/LAB; calibração de confiança; validação no CRC-VAL-HE-7K; e conclusão do treino da CNN para comparação justa.
+
+\bibliographystyle{IEEEtran}
+\bibliography{example}
+
+\end{document}
