@@ -232,108 +232,108 @@ File: l3backend-xetex.def 2022-02-07 L3 backend support: XeTeX
 ) (main.aux)
 \openout1 = `main.aux'.
 
-LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 20.
-LaTeX Font Info:    ... okay on input line 20.
-LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 20.
-LaTeX Font Info:    ... okay on input line 20.
-LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 20.
-LaTeX Font Info:    ... okay on input line 20.
-LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 20.
-LaTeX Font Info:    ... okay on input line 20.
-LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 20.
-LaTeX Font Info:    Trying to load font information for TS1+cmr on input line 2
-0.
+LaTeX Font Info:    Checking defaults for OML/cmm/m/it on input line 17.
+LaTeX Font Info:    ... okay on input line 17.
+LaTeX Font Info:    Checking defaults for OMS/cmsy/m/n on input line 17.
+LaTeX Font Info:    ... okay on input line 17.
+LaTeX Font Info:    Checking defaults for OT1/cmr/m/n on input line 17.
+LaTeX Font Info:    ... okay on input line 17.
+LaTeX Font Info:    Checking defaults for T1/cmr/m/n on input line 17.
+LaTeX Font Info:    ... okay on input line 17.
+LaTeX Font Info:    Checking defaults for TS1/cmr/m/n on input line 17.
+LaTeX Font Info:    Trying to load font information for TS1+cmr on input line 1
+7.
 
 (ts1cmr.fd
 File: ts1cmr.fd 2019/12/16 v2.5j Standard LaTeX font definitions
 )
-LaTeX Font Info:    ... okay on input line 20.
-LaTeX Font Info:    Checking defaults for TU/lmr/m/n on input line 20.
-LaTeX Font Info:    ... okay on input line 20.
-LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 20.
-LaTeX Font Info:    ... okay on input line 20.
-LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 20.
-LaTeX Font Info:    ... okay on input line 20.
+LaTeX Font Info:    ... okay on input line 17.
+LaTeX Font Info:    Checking defaults for TU/lmr/m/n on input line 17.
+LaTeX Font Info:    ... okay on input line 17.
+LaTeX Font Info:    Checking defaults for OMX/cmex/m/n on input line 17.
+LaTeX Font Info:    ... okay on input line 17.
+LaTeX Font Info:    Checking defaults for U/cmr/m/n on input line 17.
+LaTeX Font Info:    ... okay on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 20.
+(Font)              using `TU/ptm/bx/n' instead on input line 17.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/it' undefined
-(Font)              using `TU/ptm/bx/it' instead on input line 20.
+(Font)              using `TU/ptm/bx/it' instead on input line 17.
 
 -- Lines per column: 56 (exact).
 Package caption Info: Begin \AtBeginDocument code.
@@ -341,28 +341,28 @@ Package caption Info: subfig package v1.3 is loaded.
 Package caption Info: End \AtBeginDocument code.
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 30.
+(Font)              using `TU/ptm/bx/n' instead on input line 27.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/m/sc' undefined
-(Font)              using `TU/ptm/m/n' instead on input line 34.
+(Font)              using `TU/ptm/m/n' instead on input line 31.
 
-LaTeX Font Info:    Trying to load font information for TU+pcr on input line 48
+LaTeX Font Info:    Trying to load font information for TU+pcr on input line 45
 .
-LaTeX Font Info:    No file TUpcr.fd. on input line 48.
+LaTeX Font Info:    No file TUpcr.fd. on input line 45.
 
 LaTeX Font Warning: Font shape `TU/pcr/m/n' undefined
-(Font)              using `TU/lmr/m/n' instead on input line 48.
+(Font)              using `TU/lmr/m/n' instead on input line 45.
 
 File: figs//fig_dataset.png Graphic file (type bmp)
 <figs//fig_dataset.png>
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 85.
+(Font)              using `TU/ptm/bx/n' instead on input line 82.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 86.
+(Font)              using `TU/ptm/bx/n' instead on input line 83.
 
 [1
 
@@ -370,7 +370,7 @@ LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
 ]
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 87.
+(Font)              using `TU/ptm/bx/n' instead on input line 84.
 
 File: figs//fig_preprocess.png Graphic file (type bmp)
 <figs//fig_preprocess.png>
@@ -380,7 +380,7 @@ Underfull \vbox (badness 10000) has occurred while \output is active []
  [2]
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 141.
+(Font)              using `TU/ptm/bx/n' instead on input line 142.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
@@ -388,48 +388,42 @@ LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 162.
+(Font)              using `TU/ptm/bx/n' instead on input line 164.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 163.
+(Font)              using `TU/ptm/bx/n' instead on input line 164.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 163.
+(Font)              using `TU/ptm/bx/n' instead on input line 164.
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 165.
+(Font)              using `TU/ptm/bx/n' instead on input line 164.
 
 File: figs//fig_ablation.png Graphic file (type bmp)
 <figs//fig_ablation.png>
+File: figs//confusion_cnn_validation.png Graphic file (type bmp)
+<figs//confusion_cnn_validation.png>
+File: figs//confusion_cnn_robustness.png Graphic file (type bmp)
+<figs//confusion_cnn_robustness.png>
+File: figs//fig_errors_cnn.png Graphic file (type bmp)
+<figs//fig_errors_cnn.png>
+[3]
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 194.
-
-File: figs//confusion_validation.png Graphic file (type bmp)
-<figs//confusion_validation.png>
-File: figs//confusion_robustness.png Graphic file (type bmp)
-<figs//confusion_robustness.png>
-File: figs//fig_errors.png Graphic file (type bmp)
-<figs//fig_errors.png>
-
-Underfull \hbox (badness 5954) in paragraph at lines 227--228
-[]\TU/pcr/m/n/10 Os erros principais são DEB$\OMS/cmsy/m/n/10 !$\TU/pcr/m/n/10 
-MUC (confiança
- []
+(Font)              using `TU/ptm/bx/n' instead on input line 234.
 
 
-Underfull \hbox (badness 3557) in paragraph at lines 227--228
-\TU/pcr/m/n/10 1,00), BACK$\OMS/cmsy/m/n/10 !$\TU/pcr/m/n/10 DEB (0,99), DEB$\O
-MS/cmsy/m/n/10 !$\TU/pcr/m/n/10 BACK (0,99) e
- []
+Underfull \vbox (badness 10000) has occurred while \output is active []
+
 
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
 (Font)              using `TU/ptm/bx/n' instead on input line 235.
 
+[4]
 
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
 (Font)              using `TU/ptm/bx/n' instead on input line 236.
@@ -443,39 +437,12 @@ LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
 (Font)              using `TU/ptm/bx/n' instead on input line 238.
 
 
-Underfull \hbox (badness 1881) in paragraph at lines 238--239
-[]\TU/pcr/m/n/10 Representação global. Histogramas e estatísticas
- []
-
-[3]
-
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
 (Font)              using `TU/ptm/bx/n' instead on input line 239.
 
 
-Underfull \hbox (badness 10000) in paragraph at lines 239--240
-[]\TU/pcr/m/n/10 Compromisso do filtro. A mediana melhora
- []
-
-
-Underfull \vbox (badness 10000) has occurred while \output is active []
-
-
-
 LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
 (Font)              using `TU/ptm/bx/n' instead on input line 240.
-
-
-LaTeX Font Warning: Font shape `TU/ptm/b/n' undefined
-(Font)              using `TU/ptm/bx/n' instead on input line 241.
-
-
-Underfull \vbox (badness 10000) has occurred while \output is active []
-
- [4]
-Underfull \hbox (badness 10000) in paragraph at lines 251--252
-[]\TU/pcr/m/n/10 O único modelo pré-treinado declarado é o
- []
 
 [5] (main.bbl)
 
@@ -489,11 +456,9 @@ Before submitting the final camera ready copy, remember to:
  uses only Type 1 fonts and that every step in the generation
  process uses the appropriate paper size.
 
-[6
-
-] (main.aux)
+[6] (main.aux)
 
 LaTeX Font Warning: Some font shapes were not available, defaults substituted.
 
  )
-Output written on main.xdv (6 pages, 174880 bytes).
+Output written on main.xdv (6 pages, 191132 bytes).

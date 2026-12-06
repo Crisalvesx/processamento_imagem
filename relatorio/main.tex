@@ -14,21 +14,18 @@
 
 \interdisplaylinepenalty=2500
 
-\newif\iffinal
-\finaltrue
-
 \begin{document}
 
-\title{PathoShift-CRC: normalização de cor e denoising para classificação robusta de tecidos colorretais}
+\title{PathoShift-CRC: pré-processamento e CNN na classificação robusta de tecidos colorretais}
 
-\author{\IEEEauthorblockN{Equipe PathoShift}
+\author{\IEEEauthorblockN{Cristian Alves, Pedro Mota, Pedro Vitor}
 \IEEEauthorblockA{Disciplina de Processamento de Imagens\\
 Trabalho Final --- Dezembro de 2026}}
 
 \maketitle
 
 \begin{abstract}
-Classificadores de imagens histopatológicas perdem desempenho quando a aquisição muda de cor, foco ou compressão. Este trabalho compara um baseline clássico e uma proposta de pré-processamento no subconjunto PathoShift-CRC (nove classes de tecido colorretal, 11.250 tiles de 224$\times$224). O baseline usa histogramas HSV, estatísticas de canal e um classificador linear; a proposta acrescenta normalização de cor Reinhard em CIELAB, ajustada apenas no treino, e filtragem mediana. Em validação, o baseline obtém F1-macro 0,8528 e a proposta 0,7994. Sob as quatro perturbações oficiais, o baseline cai para 0,5340 e a proposta para 0,6217: a queda validação$\rightarrow$robustez diminui de $-0{,}3187$ para $-0{,}1777$, com ganhos em ruído e desfoque e perda em JPEG. O resultado é um compromisso mensurável, não uma vitória universal.
+Classificadores de imagens histopatológicas perdem desempenho quando a aquisição muda de cor, foco ou compressão. Este trabalho compara três abordagens no subconjunto PathoShift-CRC (nove classes de tecido colorretal, 11.250 tiles de 224$\times$224): um baseline clássico com histogramas HSV e regressão logística, uma proposta de pré-processamento com normalização Reinhard em CIELAB e filtragem mediana, e uma CNN MobileNetV3-Small com pesos ImageNet. Em validação, o F1-macro é 0,8528, 0,7994 e 0,9643, respectivamente; sob as quatro perturbações oficiais, cai para 0,5340, 0,6217 e 0,9275. A queda validação$\rightarrow$robustez é $-0{,}3187$ no baseline, $-0{,}1777$ na proposta e apenas $-0{,}0368$ na CNN. O pré-processamento melhora o modelo clássico, mas não fecha a lacuna para a CNN; a submissão final usa a CNN.
 \end{abstract}
 
 \section{Introdução}
@@ -38,7 +35,7 @@ A classificação de tecidos em imagens H\&E é sensível a variações de color
 
 O objetivo é medir se uma etapa de pré-processamento melhora a robustez de um classificador simples sem comprometer excessivamente o desempenho em imagens limpas. A pergunta de investigação é: \emph{a normalização de cor combinada ao denoising reduz a queda de F1-macro sob perturbações de cor/brilho, desfoque, ruído e compressão?} A hipótese é que sim para ruído, desfoque e cor/brilho, mas não necessariamente para JPEG, pois o filtro suaviza altas frequências que sobrevivem à compressão.
 
-As contribuições são: (i) um pipeline reproduzível de inspeção, treino, predição e avaliação; (ii) uma comparação controlada com ablação dos dois componentes da proposta; (iii) avaliação nas quatro perturbações oficiais; (iv) análise de acertos e falhas e discussão de riscos de generalização.
+As contribuições são: (i) um pipeline reproduzível de inspeção, treino, predição e avaliação; (ii) uma comparação controlada com ablação dos dois componentes da proposta; (iii) avaliação nas quatro perturbações oficiais; (iv) treino completo de uma CNN e comparação com as alternativas; (v) análise de acertos e falhas e discussão de riscos de generalização.
 
 \section{Dados e Partições}
 \label{sec:dados}
@@ -74,7 +71,7 @@ A inspeção mostrou classes balanceadas e dimensões uniformes (224$\times$224$
 
 \subsection{Aproveitamento da etapa anterior}
 
-A ingestão e validação de manifestos, a inspeção inicial, o baseline clássico e o avaliador local foram desenvolvidos na etapa anterior e reaproveitados. Nesta entrega foram adicionados ou modificados: a normalização Reinhard ajustada somente no treino, o denoising mediano, a ablação controlada, a avaliação por perturbação e a integração do mesmo pré-processamento na inferência de robustez. O baseline foi reexecutado nos manifestos atuais, de modo que todos os números deste relatório vêm do mesmo código e da mesma seed (42).
+A ingestão e validação de manifestos, a inspeção inicial, o baseline clássico e o avaliador local foram desenvolvidos na etapa anterior e reaproveitados. Nesta entrega foram adicionados ou modificados: a normalização Reinhard ajustada somente no treino, o denoising mediano, a ablação controlada, a avaliação por perturbação, a integração do pré-processamento na inferência de robustez e o treino completo da CNN. O baseline foi reexecutado nos manifestos atuais, de modo que todos os números deste relatório vêm do mesmo código e da mesma seed (42).
 
 \section{Pré-processamento}
 \label{sec:preproc}
@@ -96,9 +93,9 @@ A ordem é deliberada: primeiro reduz-se ruído de alta frequência, depois se c
 \label{fig:preproc}
 \end{figure*}
 
-Após o pré-processamento, cada imagem é descrita por 56 atributos: histogramas normalizados de H (0--180), S e V (0--255), com 16 bins cada (48 dimensões); média e desvio por canal RGB (6); e dois descritores de qualidade (2) --- variância do Laplaciano (foco) e fração de pixels de fundo (saturação $<0{,}10$ e valor $>0{,}80$). A escolha de HSV é intencional: separa matiz de intensidade, o que ajuda sob variação de iluminação. Não foram usados Fourier, detecção de bordas ou segmentação por regiões; a proposta prioriza operações simples, interpretáveis e baratas, adequadas ao limite de 10 min de inferência.
+Após o pré-processamento clássico, cada imagem é descrita por 56 atributos: histogramas normalizados de H (0--180), S e V (0--255), com 16 bins cada (48 dimensões); média e desvio por canal RGB (6); e dois descritores de qualidade (2) --- variância do Laplaciano (foco) e fração de pixels de fundo (saturação $<0{,}10$ e valor $>0{,}80$). A escolha de HSV é intencional: separa matiz de intensidade, o que ajuda sob variação de iluminação. A CNN, por outro lado, consome o tile RGB diretamente e aprende a representação; por isso os dois ramos são avaliados separadamente.
 
-\section{Baseline e Proposta}
+\section{Baseline, Proposta e CNN}
 \label{sec:modelos}
 
 \subsection{Baseline reproduzível}
@@ -109,28 +106,28 @@ O baseline não aplica pré-processamento. A representação de 56 dimensões al
 
 A proposta usa Reinhard + mediana antes dos mesmos 56 atributos e do mesmo classificador. Para atribuir os ganhos, a comparação é fatorial: baseline (nenhum), só Reinhard, só mediana e proposta (ambos). Assim, cada componente é isolado sob o mesmo protocolo, mesma seed e mesmas partições.
 
-\subsection{CNN opcional}
+\subsection{CNN final}
 
-Uma CNN MobileNetV3-Small~\cite{howard2019} com pesos ImageNet foi implementada para experimentação futura. Um teste de fumaça com 900 imagens de treino e 7 épocas atingiu F1-macro de validação 0,7225, mas o treino completo não foi concluído a tempo; por isso a CNN \emph{não} faz parte dos resultados finais nem dos CSVs submetidos. Os pesos pré-treinados são declarados por transparência; nenhuma inferência externa foi usada.
+A CNN é uma MobileNetV3-Small~\cite{howard2019} (2,5 milhões de parâmetros) com pesos ImageNet, entrada 224$\times$224 RGB e cabeça de classificação com \emph{global average pooling}, dropout 0,3 e softmax de nove classes. O treino tem duas etapas: 8 épocas com o \emph{backbone} congelado (Adam, $10^{-3}$) e 6 épocas de fine-tuning dos últimos blocos (Adam, $5\times10^{-5}$), batch 32, label smoothing 0,05 e aumento geométrico (flips, rotações de 90$^\circ$ e jitter de brilho). O checkpoint é escolhido pelo F1-macro de validação. A CNN usa a imagem RGB crua, sem Reinhard nem mediana, para não confundir o efeito da arquitetura com o do pré-processamento. O treino completo levou 1.724 s em CPU.
 
 \section{Protocolo Experimental}
 \label{sec:protocolo}
 
-Todos os modelos são treinados apenas em \texttt{train.csv}. \texttt{validation.csv} é usado para comparar as quatro variantes; \texttt{robustness.csv} é avaliado uma única vez, depois de fixadas as configurações. Não há retreino nem ajuste com base na robustez.
+Todos os modelos são treinados apenas em \texttt{train.csv}. \texttt{validation.csv} é usado para comparar as variantes e escolher a configuração; \texttt{robustness.csv} é avaliado uma única vez, depois de fixada a escolha. Não há retreino nem ajuste com base na robustez. A configuração submetida é a CNN, selecionada pelo maior F1-macro de validação; os dois CSVs finais vêm dela.
 
-As perturbações oficiais são aplicadas de forma determinística, com a seed de cada linha: \emph{blur} gaussiano ($\sigma=1{,}2$, $n=562$), \emph{color} ($brightness=0{,}15$, $contrast=1{,}20$, $n=563$), JPEG ($q=35$, $n=563$) e ruído gaussiano ($\sigma=12$, $n=562$). A perturbação é aplicada à imagem original e, em seguida, o pré-processamento do modelo é executado --- a ordem correta para simular um sistema real. As métricas são acurácia, F1-macro, precisão, revocação e F1 por classe, além da matriz de confusão e do F1-macro por perturbação. O indicador principal de robustez é $\Delta = \text{F1-macro}_{\text{rob}}-\text{F1-macro}_{\text{val}}$; valores negativos indicam degradação.
+As perturbações oficiais são aplicadas de forma determinística, com a seed de cada linha: \emph{blur} gaussiano ($\sigma=1{,}2$, $n=562$), \emph{color} ($brightness=0{,}15$, $contrast=1{,}20$, $n=563$), JPEG ($q=35$, $n=563$) e ruído gaussiano ($\sigma=12$, $n=562$). A perturbação é aplicada à imagem original e, em seguida, o pré-processamento do modelo é executado quando existe --- a ordem correta para simular um sistema real. As métricas são acurácia, F1-macro, precisão, revocação e F1 por classe, além da matriz de confusão e do F1-macro por perturbação. O indicador principal de robustez é $\Delta = \text{F1-macro}_{\text{rob}}-\text{F1-macro}_{\text{val}}$; valores negativos indicam degradação.
 
-O experimento roda em CPU AMD64 com 8 núcleos lógicos, Windows 10, sem GPU. O tempo de treino foi 231 s para o baseline e 330 s para a proposta; a inferência levou 65 s/81 s na validação e 45 s/86 s na robustez, dentro do limite de 10 min por manifesto. O ambiente usa Python 3.13, scikit-learn 1.9.1 e OpenCV 5.0.
+O experimento roda em CPU AMD64 com 8 núcleos lógicos, Windows 10, sem GPU. O tempo de treino foi 231 s para o baseline, 330 s para a proposta e 1.724 s para a CNN. A inferência levou 65 s/81 s/32 s na validação e 45 s/86 s/29 s na robustez (baseline/proposta/CNN), todas dentro do limite de 10 min por manifesto. O ambiente usa Python 3.13, scikit-learn 1.9.1, OpenCV 5.0 e TensorFlow 2.21.
 
 \section{Resultados}
 \label{sec:resultados}
 
 \subsection{Desempenho geral}
 
-A Tabela~\ref{tab:geral} apresenta a comparação. O baseline é mais forte em validação (0,8528), mas cai 0,3187 sob perturbação. A proposta perde 0,0534 em validação e ganha 0,0877 em robustez, reduzindo a queda para 0,1777 (cerca de 44\% menor). Em termos relativos, a robustez sobe 16,4\%.
+A Tabela~\ref{tab:geral} apresenta a comparação. O baseline é mais forte que a proposta em validação (0,8528 contra 0,7994), mas cai 0,3187 sob perturbação. A proposta perde 0,0534 em validação e ganha 0,0877 em robustez, reduzindo a queda para 0,1777 (cerca de 44\% menor). A CNN domina as duas condições: 0,9643 em validação e 0,9275 em robustez, com queda de apenas 0,0368. Em termos relativos, a robustez da CNN é 73,6\% maior que a do baseline e 49,1\% maior que a da proposta.
 
 \begin{table*}[!t]
-\caption{Comparação controlada. F1-macro e acurácia em validação (2.250) e robustez (2.250); tempos em segundos.}
+\caption{Comparação controlada. F1-macro e acurácia em validação (2.250) e robustez (2.250); tempos de treino em segundos.}
 \label{tab:geral}
 \centering
 \footnotesize
@@ -138,17 +135,18 @@ A Tabela~\ref{tab:geral} apresenta a comparação. O baseline é mais forte em v
 \toprule
 Variante & F1 val. & F1 rob. & $\Delta$ & Acurácia val. & Acurácia rob. & Treino (s) \\
 \midrule
-Baseline (sem pré-proc.) & \textbf{0,8528} & 0,5340 & $-0{,}3187$ & 0,8524 & 0,5280 & 231 \\
-Proposta (Reinhard + mediana) & 0,7994 & \textbf{0,6217} & $\mathbf{-0{,}1777}$ & 0,7991 & 0,6191 & 330 \\
+Baseline (sem pré-proc.) & 0,8528 & 0,5340 & $-0{,}3187$ & 0,8524 & 0,5280 & 231 \\
+Proposta (Reinhard + mediana) & 0,7994 & 0,6217 & $-0{,}1777$ & 0,7991 & 0,6191 & 330 \\
 Ablação: só Reinhard & 0,7982 & 0,5663 & $-0{,}2319$ & 0,7982 & 0,5622 & 327 \\
 Ablação: só mediana & 0,8503 & 0,5838 & $-0{,}2665$ & 0,8498 & 0,5916 & 85 \\
+CNN (MobileNetV3-Small) & \textbf{0,9643} & \textbf{0,9275} & $\mathbf{-0{,}0368}$ & 0,9640 & 0,9276 & 1.724 \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
 \subsection{Efeito por perturbação}
 
-A Tabela~\ref{tab:pert} e a Fig.~\ref{fig:ablation} mostram que o ganho não é uniforme. A mediana é responsável por ruído (0,3000 $\rightarrow$ 0,5863) e desfoque (0,4026 $\rightarrow$ 0,7012). Reinhard protege cor/brilho: a mediana isolada piora essa condição (0,4468 $\rightarrow$ 0,4136), enquanto Reinhard + mediana chega a 0,5096. O preço aparece no JPEG: 0,7793 $\rightarrow$ 0,6581, pois a suavização remove altas frequências que a compressão preserva. Esse é um resultado negativo bem medido, não um artefato.
+A Tabela~\ref{tab:pert} e a Fig.~\ref{fig:ablation} mostram que o ganho da proposta clássica não é uniforme. A mediana é responsável por ruído (0,3000 $\rightarrow$ 0,5863) e desfoque (0,4026 $\rightarrow$ 0,7012). Reinhard protege cor/brilho: a mediana isolada piora essa condição (0,4468 $\rightarrow$ 0,4136), enquanto Reinhard + mediana chega a 0,5096. O preço aparece no JPEG: 0,7793 $\rightarrow$ 0,6581, pois a suavização remove altas frequências que a compressão preserva. A CNN não herda esse compromisso: fica em 0,9113--0,9416 nas quatro condições, com o pior caso em cor/brilho e o melhor em ruído. O resultado negativo em JPEG é, portanto, uma propriedade do filtro clássico, não da tarefa.
 
 \begin{table}[!t]
 \caption{F1-macro por perturbação (2.250 casos).}
@@ -159,10 +157,11 @@ A Tabela~\ref{tab:pert} e a Fig.~\ref{fig:ablation} mostram que o ganho não é 
 \toprule
 Variante & blur & color & jpeg & noise \\
 \midrule
-Baseline & 0,4026 & 0,4468 & \textbf{0,7793} & 0,3000 \\
-Proposta & \textbf{0,7012} & \textbf{0,5096} & 0,6581 & 0,5863 \\
+Baseline & 0,4026 & 0,4468 & 0,7793 & 0,3000 \\
+Proposta & 0,7012 & 0,5096 & 0,6581 & 0,5863 \\
 Só Reinhard & 0,6462 & 0,5025 & 0,6344 & 0,4271 \\
-Só mediana & 0,5251 & 0,4136 & 0,7198 & \textbf{0,5870} \\
+Só mediana & 0,5251 & 0,4136 & 0,7198 & 0,5870 \\
+CNN & \textbf{0,9178} & \textbf{0,9113} & \textbf{0,9391} & \textbf{0,9416} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -170,63 +169,63 @@ Só mediana & 0,5251 & 0,4136 & 0,7198 & \textbf{0,5870} \\
 \begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{fig_ablation.png}
-\caption{F1-macro por perturbação para as quatro variantes. O ganho da proposta concentra-se em desfoque e ruído; o baseline permanece melhor em JPEG.}
+\caption{F1-macro por perturbação para as quatro variantes clássicas. O ganho da proposta concentra-se em desfoque e ruído; o baseline permanece melhor em JPEG.}
 \label{fig:ablation}
 \end{figure*}
 
 \subsection{Desempenho por classe}
 
-A Tabela~\ref{tab:classe} detalha o F1 por classe. No baseline, STR (0,693) e DEB (0,726) já são as classes mais difíceis em validação; na robustez, STR cai a 0,378 e DEB a 0,396. A proposta eleva STR para 0,527 e DEB para 0,459, mas essas seguem sendo as piores classes; LYM é a melhor (0,844). O padrão de confusão é o mesmo nos dois modelos --- DEB, STR, MUC e MUS compartilham estroma, muco e detritos ---, o que indica que a proposta melhora a robustez de forma ampla, em vez de corrigir uma classe isolada.
+A Tabela~\ref{tab:classe} detalha o F1 por classe. No baseline, STR (0,693) e DEB (0,726) já são as classes mais difíceis em validação; na robustez, STR cai a 0,378 e DEB a 0,396. A proposta eleva STR para 0,527 e DEB para 0,459, mas essas seguem entre as piores; LYM é a melhor (0,844). A CNN melhora todas as classes: a pior em validação é STR (0,907) e, na robustez, STR (0,860) e TUM (0,892). BACK e LYM ficam acima de 0,96 em ambas as condições. O padrão de confusão, porém, permanece: MUS, MUC, STR e DEB compartilham estroma, músculo liso, muco e detritos.
 
 \begin{table}[!t]
-\caption{F1 por classe: baseline (B) e proposta (P).}
+\caption{F1 por classe: baseline (B), proposta (P) e CNN.}
 \label{tab:classe}
 \centering
 \scriptsize
 \setlength{\tabcolsep}{3pt}
-\begin{tabular}{lcccc}
+\begin{tabular}{lcccccc}
 \toprule
-Classe & B val. & P val. & B rob. & P rob. \\
+Classe & B val. & P val. & CNN val. & B rob. & P rob. & CNN rob. \\
 \midrule
-ADI & 0,978 & 0,959 & 0,720 & 0,687 \\
-BACK & 0,986 & 0,936 & 0,802 & 0,604 \\
-DEB & 0,726 & 0,658 & 0,396 & 0,459 \\
-LYM & 0,980 & 0,923 & 0,729 & \textbf{0,844} \\
-MUC & 0,855 & 0,774 & 0,406 & 0,628 \\
-MUS & 0,819 & 0,751 & 0,499 & 0,515 \\
-NORM & 0,793 & 0,745 & 0,435 & 0,602 \\
-STR & 0,693 & 0,650 & 0,378 & 0,527 \\
-TUM & 0,845 & 0,799 & 0,441 & 0,730 \\
+ADI & 0,978 & 0,959 & 0,992 & 0,720 & 0,687 & 0,953 \\
+BACK & 0,986 & 0,936 & 0,996 & 0,802 & 0,604 & 0,980 \\
+DEB & 0,726 & 0,658 & 0,961 & 0,396 & 0,459 & 0,942 \\
+LYM & 0,980 & 0,923 & 0,996 & 0,729 & 0,844 & 0,965 \\
+MUC & 0,855 & 0,774 & 0,965 & 0,406 & 0,628 & 0,915 \\
+MUS & 0,819 & 0,751 & 0,946 & 0,499 & 0,515 & 0,902 \\
+NORM & 0,793 & 0,745 & 0,970 & 0,435 & 0,602 & 0,939 \\
+STR & 0,693 & 0,650 & 0,907 & 0,378 & 0,527 & 0,860 \\
+TUM & 0,845 & 0,799 & 0,947 & 0,441 & 0,730 & 0,892 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-A Fig.~\ref{fig:confusion} contrasta as matrizes de confusão da proposta. Em validação, os erros concentram-se em DEB$\rightarrow$STR (48), STR$\rightarrow$DEB (33) e NORM$\rightarrow$MUC (27). Na robustez, a diagonal encolhe de forma generalizada, com confusões adicionais entre MUS, STR e DEB. Não há colapso de uma única classe, mas perda difusa de separabilidade.
+A Fig.~\ref{fig:confusion} mostra as matrizes de confusão da CNN. Em validação, os erros concentram-se em MUS$\rightarrow$STR (20), MUC$\rightarrow$STR (12) e TUM$\rightarrow$NORM (7). Na robustez, MUS$\rightarrow$STR sobe para 31, MUC$\rightarrow$STR para 15 e TUM$\rightarrow$STR para 11. A diagonal permanece alta em todas as classes; não há colapso, mas a confusão MUS/STR é o principal modo de falha.
 
 \begin{figure*}[!t]
 \centering
-\subfloat[Validação (F1-macro 0,7994)]{\includegraphics[width=0.47\textwidth]{confusion_validation.png}\label{fig:conf-val}}
+\subfloat[Validação (F1-macro 0,9643)]{\includegraphics[width=0.47\textwidth]{confusion_cnn_validation.png}\label{fig:conf-val}}
 \hfil
-\subfloat[Robustez (F1-macro 0,6217)]{\includegraphics[width=0.47\textwidth]{confusion_robustness.png}\label{fig:conf-rob}}
-\caption{Matrizes de confusão da proposta. A perturbação reduz a diagonal e espalha erros entre classes morfologicamente próximas.}
+\subfloat[Robustez (F1-macro 0,9275)]{\includegraphics[width=0.47\textwidth]{confusion_cnn_robustness.png}\label{fig:conf-rob}}
+\caption{Matrizes de confusão da CNN. A perturbação reduz a diagonal, mas o erro permanece concentrado em MUS/STR e MUC/STR.}
 \label{fig:confusion}
 \end{figure*}
 
 \section{Análise de Erros}
 \label{sec:erros}
 
-A Fig.~\ref{fig:erros} combina acertos e falhas da proposta em validação. Os acertos mostram casos típicos e de alta confiança de TUM, STR, DEB e LYM. As falhas exibidas são os quatro erros de maior confiança, o que é particularmente informativo: o modelo erra com confiança acima de 0,99.
+A Fig.~\ref{fig:erros} combina acertos e falhas da CNN em validação. Os acertos mostram casos típicos e de alta confiança de TUM, STR, DEB e LYM. As falhas exibidas são os quatro erros de maior confiança: STR$\rightarrow$DEB (0,99) e três MUS$\rightarrow$STR (0,98, 0,98 e 0,96). O modelo erra com confiança alta, o que é relevante para qualquer uso de ``confiança'' como triagem.
 
 \begin{figure*}[!t]
 \centering
-\includegraphics[width=\textwidth]{fig_errors.png}
-\caption{Acertos (linha superior, em verde) e falhas (linha inferior, em vermelho) da proposta em validação, com rótulo verdadeiro $\rightarrow$ predito e confiança. Os erros são os de maior confiança.}
+\includegraphics[width=\textwidth]{fig_errors_cnn.png}
+\caption{Acertos (linha superior, em verde) e falhas (linha inferior, em vermelho) da CNN em validação, com rótulo verdadeiro $\rightarrow$ predito e confiança. Os erros são os de maior confiança.}
 \label{fig:erros}
 \end{figure*}
 
-Os erros principais são DEB$\rightarrow$MUC (confiança 1,00), BACK$\rightarrow$DEB (0,99), DEB$\rightarrow$BACK (0,99) e LYM$\rightarrow$NORM (0,99). DEB é uma classe de detritos e debris, frequentemente confundida com MUC (muco) e BACK (fundo), porque compartilham regiões pálidas e material amorfo. LYM, com alta densidade de núcleos pequenos, pode se parecer com NORM em tiles muito corados. A confiança alta nesses erros sugere que a probabilidade do modelo é pouco calibrada para casos ambiguus; uma análise de calibração seria necessária antes de qualquer uso de ``confiança'' como triagem.
+A confusão MUS$\rightarrow$STR é morfológica: músculo liso e estroma são tecidos fusiformes, eosinofílicos e com pouca separação visual em tiles de 224$\times$224. STR$\rightarrow$DEB envolve estroma e detritos, ambos com material amorfo e núcleos dispersos. A CNN reduz muito o número de erros (82 em 2.250, 3,6\%), mas não elimina essa ambiguidade; ela apenas a concentra. A confiança média nos acertos é 0,925 e nos erros 0,647 em validação, e 0,873 contra 0,561 na robustez. Há separação, mas os erros de maior confiança mostram que a probabilidade ainda não é calibrada para decisões clínicas.
 
-A galeria também mostra o limite da proposta: ela não corrige ambiguidades morfológicas. O ganho vem de reduzir a sensibilidade a ruído e cor, não de melhorar a representação de textura. Isso é coerente com o uso de histogramas de cor e estatísticas globais, que descartam arranjo espacial.
+A galeria também evidencia o contraste com o modelo clássico: a CNN aprende textura e contexto espacial, enquanto histogramas globais descartam essa informação. É por isso que a CNN supera a proposta mesmo sem Reinhard ou mediana. O pré-processamento continua útil como intervenção barata e interpretável, mas não compensa a diferença de representação.
 
 \section{Limitações e Riscos de Generalização}
 \label{sec:limitacoes}
@@ -235,27 +234,27 @@ A galeria também mostra o limite da proposta: ela não corrige ambiguidades mor
 \item \textbf{Sem teste independente.} \texttt{robustness.csv} perturba as mesmas 2.250 imagens de validação; não há imagens novas. O $\Delta$ mede robustez a perturbações, não generalização para novos pacientes, centros ou scanners.
 \item \textbf{Sem identificação de paciente.} O dataset não fornece IDs de paciente por tile. A divisão treino--validação é estratificada por classe, mas não por paciente; tiles da mesma lâmina podem aparecer em partições diferentes. Isso limita qualquer alegação de generalização clínica.
 \item \textbf{Domínio único.} Treino e avaliação vêm de um único conjunto H\&E colorretal. Não avaliamos o conjunto externo CRC-VAL-HE-7K, outros laboratórios, outras colorações ou outras escalas.
-\item \textbf{Representação global.} Histogramas e estatísticas descartam geometria e textura espacial; classes com morfologia sobreposta (DEB, STR, MUC, MUS) permanecem confundíveis.
-\item \textbf{Compromisso do filtro.} A mediana melhora ruído/desfoque, mas piora JPEG e remove detalhes finos; o kernel 3$\times$3 foi fixado, sem varredura de severidade.
-\item \textbf{Confiança não calibrada.} Os erros de maior confiança chegam a 0,99--1,00; a probabilidade não deve ser interpretada como probabilidade clínica.
-\item \textbf{CNN incompleta.} A CNN foi implementada e testada apenas em regime de fumaça; não há resultado final que permita compará-la à proposta.
+\item \textbf{CNN sem pré-processamento.} A CNN foi treinada e avaliada em RGB cru; o efeito de Reinhard/mediana sobre ela não foi medido. Portanto, não é correto atribuir a robustez da CNN ao pré-processamento.
+\item \textbf{Pesos pré-treinados.} A MobileNetV3-Small usa pesos ImageNet, declarados no texto. Isso é permitido, mas cria dependência de um domínio natural que não é histopatológico.
+\item \textbf{Confiança não calibrada.} Os erros de maior confiança chegam a 0,96--0,99; a probabilidade não deve ser interpretada como probabilidade clínica.
+\item \textbf{Custo computacional.} A CNN levou 1.724 s de treino em CPU, cerca de cinco vezes a proposta clássica; a inferência, porém, ficou abaixo de 35 s por manifesto.
 \end{itemize}
 
-Em imagens médicas, o risco central é a mudança de domínio: um modelo pode parecer bom em validação e falhar em outro scanner ou população. Há também risco de viés de seleção (tiles de tecido Tumoral e não tumoral não representam a distribuição de um serviço real), de automação excessiva e de uso indevido fora de pesquisa. Este trabalho não produz laudo, diagnóstico ou recomendação clínica. Antes de qualquer uso assistencial seriam necessários validação externa, divisão por paciente, análise de calibração, estudo de subgrupos e aprovação ética/regulatória.
+Em imagens médicas, o risco central é a mudança de domínio: um modelo pode parecer bom em validação e falhar em outro scanner ou população. Há também risco de viés de seleção (tiles de tecido tumoral e não tumoral não representam a distribuição de um serviço real), de automação excessiva e de uso indevido fora de pesquisa. Este trabalho não produz laudo, diagnóstico ou recomendação clínica. Antes de qualquer uso assistencial seriam necessários validação externa, divisão por paciente, análise de calibração, estudo de subgrupos e aprovação ética/regulatória.
 
 \section{AI-Assisted Engineering}
 \label{sec:ia}
 
 Ferramentas de IA generativa foram usadas como assistente de programação, depuração, documentação e redação. Elas apoiaram a implementação do pipeline, a organização dos experimentos e a preparação das figuras e tabelas. Todo o código foi executado localmente; os resultados foram verificados com a suíte de testes (13 testes de contrato, determinismo, métricas e ponta a ponta) e com a reprodução dos números apresentados. Nenhum dado foi enviado a serviços externos de inferência, e o conjunto de robustez não foi usado para escolher hiperparâmetros.
 
-O único modelo pré-treinado declarado é o MobileNetV3-Small com pesos ImageNet, implementado para experimentação e não utilizado nos resultados finais. Os dados vêm do pacote oficial da disciplina, derivado do NCT-CRC-HE-100K-NONORM. A equipe permanece responsável por revisar o código, explicar as escolhas e validar os resultados.
+O único modelo pré-treinado é a MobileNetV3-Small com pesos ImageNet, usada na CNN final e declarada aqui. O treino completo foi executado localmente em CPU pelo grupo, sem serviço externo. Os dados vêm do pacote oficial da disciplina, derivado do NCT-CRC-HE-100K-NONORM. A equipe permanece responsável por revisar o código, explicar as escolhas e validar os resultados.
 
 \section{Conclusão}
 \label{sec:conclusao}
 
-A hipótese foi parcialmente confirmada. A combinação Reinhard + mediana aumenta o F1-macro de robustez de 0,5340 para 0,6217 e reduz a queda validação$\rightarrow$robustez de 0,3187 para 0,1777, com ganhos claros em ruído e desfoque. O custo é uma perda de 0,0534 em validação e uma piora em JPEG (0,7793 $\rightarrow$ 0,6581). Não há almoço grátis: o filtro que ajuda ruído e desfoque prejudica compressão.
+A hipótese foi parcialmente confirmada. No modelo clássico, Reinhard + mediana aumenta o F1-macro de robustez de 0,5340 para 0,6217 e reduz a queda validação$\rightarrow$robustez de 0,3187 para 0,1777, com ganhos claros em ruído e desfoque. O custo é uma perda de 0,0534 em validação e uma piora em JPEG (0,7793 $\rightarrow$ 0,6581). Não há almoço grátis: o filtro que ajuda ruído e desfoque prejudica compressão.
 
-O resultado é coerente com a hipótese e com a análise de erros: a proposta melhora a estabilidade global, mas não resolve ambiguidades morfológicas nem substitui validação externa. Como trabalho futuro, propõem-se: varredura de severidade das perturbações; comparação RGB/HSV/LAB; calibração de confiança; validação no CRC-VAL-HE-7K; e conclusão do treino da CNN para comparação justa.
+A CNN, porém, muda a conclusão prática: sem qualquer pré-processamento, ela atinge 0,9643 em validação e 0,9275 em robustez, com queda de apenas 0,0368. O melhor resultado submetido é, portanto, a CNN; a proposta de pré-processamento permanece como uma alternativa barata e interpretável, útil para modelos lineares, mas insuficiente para fechar a lacuna de representação. Como trabalho futuro, propõem-se: aplicar Reinhard/mediana à CNN e medir o efeito; varredura de severidade das perturbações; calibração de confiança; validação no CRC-VAL-HE-7K; e divisão por paciente quando os metadados estiverem disponíveis.
 
 \bibliographystyle{IEEEtran}
 \bibliography{example}

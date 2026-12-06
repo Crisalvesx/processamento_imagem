@@ -106,32 +106,36 @@ reproduced end to end with:
 uv run python scripts/run_ablation.py --clean
 ```
 
-### CNN in TensorFlow (GPU, optional)
+### CNN in TensorFlow
 
 `pathoshift cnn-train` trains a MobileNetV3-Small (ImageNet weights) with a
 two-stage schedule: frozen backbone, then fine-tuning of the last blocks. The
 validation macro F1 drives checkpoint selection. Weights, preprocessing state and
 metadata are stored together, so inference is self-contained and offline.
 
+The full CNN was trained on CPU (8 logical cores, no GPU) and is the submitted
+configuration. Its artifact is `outputs/cnn_full/`; `predictions_validation.csv`
+and `predictions_robustness.csv` at the repository root were produced from it.
+
 ```bash
-# training (run on a GPU machine; --device cpu also works, just slower)
+# full training (CPU took ~1,724 s; GPU is optional and not required)
 uv run pathoshift cnn-train --config configs/cnn.yaml \
   --manifest data/raw/train.csv --validation data/raw/validation.csv \
-  --images-root data/images --output outputs/cnn --device gpu
+  --images-root data/images --output outputs/cnn_full --device cpu
 
 # prediction for both submission files
-uv run pathoshift cnn-predict --model outputs/cnn \
+uv run pathoshift cnn-predict --model outputs/cnn_full \
   --manifest data/raw/validation.csv --images-root data/images \
   --robustness data/raw/robustness.csv \
   --output predictions_validation.csv \
-  --robustness-output predictions_robustness.csv
+  --robustness-output predictions_robustness.csv --device cpu
 
 # same evaluation protocol as the baseline
 uv run pathoshift evaluate --manifest data/raw/validation.csv \
   --predictions predictions_validation.csv \
   --robustness-manifest data/raw/robustness.csv \
   --robustness-predictions predictions_robustness.csv \
-  --images-root data/images --output outputs/metrics_cnn.json
+  --images-root data/images --output outputs/metrics_submission.json
 ```
 
 Declared external assets: MobileNetV3-Small pre-trained on ImageNet (Keras
@@ -146,8 +150,10 @@ under the colour/brightness perturbation of `robustness.csv`?
 ### Results
 
 Protocol: train on `train.csv` (9,000), compare on `validation.csv` (2,250),
-final evaluation on `robustness.csv` (2,250 cases). Seed 42, `logreg` on the
-same descriptors in all variants.
+final evaluation on `robustness.csv` (2,250 cases). Seed 42. The classical
+variants share the same descriptors and `logreg`; the CNN is trained separately
+on raw RGB with ImageNet weights. The submitted configuration is the CNN,
+selected by validation macro F1 before any robustness evaluation.
 
 **Baseline**
 
@@ -166,15 +172,17 @@ same descriptors in all variants.
 | **proposal** (Reinhard + median) | 0.7994 | **0.6217** | **−0.1777** | 0.7991 | 0.6191 | 330 | 81 |
 | ablation: Reinhard only | 0.7982 | 0.5663 | −0.2319 | 0.7982 | 0.5622 | 327 | 81 |
 | ablation: median only | 0.8503 | 0.5838 | −0.2665 | 0.8498 | 0.5916 | 85 | 23 |
+| **CNN** (MobileNetV3-Small, submitted) | **0.9643** | **0.9275** | **−0.0368** | **0.9640** | **0.9276** | 1,724 | 32 |
 
 **Robustness macro F1 per perturbation**
 
 | Variant | blur | color (bright./contrast) | jpeg | noise |
 |---|---|---|---|---|
-| baseline | 0.4026 | 0.4468 | **0.7793** | 0.3000 |
-| proposal | **0.7012** | **0.5096** | 0.6581 | 0.5863 |
+| baseline | 0.4026 | 0.4468 | 0.7793 | 0.3000 |
+| proposal | 0.7012 | 0.5096 | 0.6581 | 0.5863 |
 | ablation: Reinhard only | 0.6462 | 0.5025 | 0.6344 | 0.4271 |
-| ablation: median only | 0.5251 | 0.4136 | 0.7198 | **0.5870** |
+| ablation: median only | 0.5251 | 0.4136 | 0.7198 | 0.5870 |
+| **CNN** | **0.9178** | **0.9113** | **0.9391** | **0.9416** |
 
 Reading of the results:
 
@@ -193,9 +201,16 @@ Reading of the results:
   reported as a limitation, not hidden.
 * Worst classes remain STR and DEB in both settings (plus MUS on robustness),
   so the proposal improves robustness broadly rather than patching one class.
+* The **CNN dominates both splits** without any preprocessing: validation
+  0.9643, robustness 0.9275, drop only −0.0368. It also wins every perturbation
+  (0.911–0.942), so the JPEG weakness is specific to the median-filtered
+  classical pipeline, not to the task.
+* The CNN uses raw RGB; its robustness cannot be attributed to Reinhard or
+  median. Testing that combination is left as future work.
 
-Cost: proposal training 330 s; inference 81 s (validation) + 86 s (robustness)
-on CPU, well inside the 10-minute-per-manifest budget.
+Cost: baseline 231 s / proposal 330 s / CNN 1,724 s of training; inference is
+65/81/32 s on validation and 45/86/29 s on robustness (baseline/proposal/CNN),
+all inside the 10-minute-per-manifest budget on CPU.
 
 Perturbation semantics: `color` is the official `brightness_contrast` case
 (`brightness=0.15;contrast=1.20`), applied as
@@ -210,5 +225,7 @@ Perturbation semantics: `color` is the official `brightness_contrast` case
 - [x] Classical baseline (HSV histograms + channel statistics + linear model)
 - [x] Colour/stain normalisation proposal (Reinhard + median denoising)
 - [x] Controlled comparison and ablation
-- [x] Lightweight CNN in TensorFlow (script ready; training to be run on GPU)
-- [ ] Report (6 pages) and presentation
+- [x] Lightweight CNN in TensorFlow (full CPU training, 1,724 s)
+- [x] Final submission predictions from the CNN (`outputs/cnn_full/`)
+- [x] Report (6 pages, `relatorio/main.pdf`)
+- [ ] Presentation (8 Dec 2026)

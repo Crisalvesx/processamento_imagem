@@ -452,6 +452,9 @@ def predict(
         cases = cases[cases["source_image_id"].isin(known)].reset_index(drop=True)
         if cases.empty:
             raise SystemExit("robustness cases do not match the manifest image ids")
+        # ``read_robustness`` names the source tile column ``source_path``;
+        # the shared loader expects ``path``.
+        cases["path"] = cases["source_path"]
         saved = Path(save_perturbed) if save_perturbed else None
 
         def _apply(row, image):
@@ -466,7 +469,12 @@ def predict(
                 perturbations.write_perturbed_image(perturbed, saved / f"{row.image_id}.png")
             return perturbed
 
+        robustness_started = time.perf_counter()
         probabilities = _predict_frame(cases, _apply)
+        print(
+            f"device={active_device} robustness inference "
+            f"{time.perf_counter() - robustness_started:.1f}s for {len(cases)}"
+        )
         indices = probabilities.argmax(axis=1)
         rows = [
             {
